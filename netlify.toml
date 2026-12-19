@@ -9,4 +9,4 @@
   NODE_VERSION = "22"
 
 [[plugins]]
-  package = "@netlify/plugin-nextjs@5.16.13"
+  package = "@netlify/plugin-nextjs"

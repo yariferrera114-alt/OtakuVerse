@@ -104,14 +104,14 @@ Connect the repository to Netlify and configure the site with:
 
 - Base directory: `fronted`
 - Build command: `npm run build`
-- Publish directory: leave unset so Netlify's Next.js adapter can serve the
-  App Router, server-rendered pages, and dynamic routes
+- Publish directory: `.next`
 
-Set `NEXT_PUBLIC_API_URL` to the public HTTPS URL of the deployed CoorenLabs API.
-Set `NEXT_PUBLIC_SITE_URL` to the canonical frontend URL if using a custom
-domain. Netlify automatically detects and configures its Next.js adapter;
-`.github/workflows/ci.yml` runs lint, typecheck, and build checks but does not
-deploy a second, incompatible static copy to GitHub Pages.
+The repository pins `@netlify/plugin-nextjs` in `netlify.toml` so Netlify
+processes the Next.js build and serves the App Router and dynamic routes.
+Set `NEXT_PUBLIC_API_URL` to the public HTTPS URL of the deployed CoorenLabs
+API. Set `NEXT_PUBLIC_SITE_URL` to the canonical frontend URL if using a custom
+domain. `.github/workflows/ci.yml` runs lint, typecheck, and build checks but
+does not deploy a second, incompatible static copy to GitHub Pages.
 
 ## SEO and indexing
 

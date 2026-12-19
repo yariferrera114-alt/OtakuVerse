@@ -18,6 +18,6 @@ canonical frontend URL for metadata and sitemap generation. Existing
 ## Build and deployment
 
 Run `npm run build` to generate sitemaps and build Next.js. In Netlify, set the
-base directory to `fronted`, use `npm run build` as the build command, and leave
-the publish directory unset. Netlify's Next.js adapter handles App Router
-deployment.
+base directory to `fronted`, use `npm run build` as the build command, and set
+the publish directory to `.next`. The pinned `@netlify/plugin-nextjs` adapter
+processes the Next.js build and serves App Router and dynamic routes.

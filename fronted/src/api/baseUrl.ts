@@ -4,5 +4,5 @@ const defaultApiUrl =
     : "https://otakuverse-8jej.onrender.com";
 
 export const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? defaultApiUrl
+  process.env.NEXT_PUBLIC_API_URL?.trim() || defaultApiUrl
 ).replace(/\/+$/, "");

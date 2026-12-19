@@ -9,11 +9,10 @@ import path from "node:path";
 import process from "node:process";
 
 const outputDirectory = path.resolve("public");
-const siteUrl = (
-  process.env.SITEMAP_SITE_URL ??
-  process.env.NEXT_PUBLIC_SITE_URL ??
-  "https://animes-otakuverse.netlify.app"
-).replace(/\/$/, "");
+const siteUrl =
+  process.env.SITEMAP_SITE_URL?.trim() ||
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+  "https://animes-otakuverse.netlify.app";
 const sitemapLimit = 50_000;
 const pageConcurrency = 3;
 const mangaCategories = ["manga", "manhwa", "manhua", "comics"];

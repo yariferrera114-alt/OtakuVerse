@@ -4,7 +4,8 @@ import { AppShell } from "../src/Components/Commun/AppShell";
 import "./globals.css";
 
 const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL ?? "https://animes-otakuverse.netlify.app";
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+  "https://animes-otakuverse.netlify.app";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

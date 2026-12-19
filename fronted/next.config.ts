@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? process.env.VITE_API_URL;
+const apiUrl =
+  process.env.NEXT_PUBLIC_API_URL?.trim() ||
+  process.env.VITE_API_URL?.trim();
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,

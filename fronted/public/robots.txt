@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://animes-otakuverse.netlify.app/sitemap-index.xml

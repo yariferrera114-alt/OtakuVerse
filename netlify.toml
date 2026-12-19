@@ -1,0 +1,12 @@
+[build]
+  # The Next.js app lives in the "fronted" folder; other folders (CoorenLabs, backend) are separate services.
+  base = "fronted"
+  # Install dependencies explicitly (including devDependencies such as TypeScript and Tailwind,
+  # which `next build` needs) so the build works even when Netlify's automatic install is skipped.
+  # `npm ci` installs exactly what package-lock.json lists, without modifying it.
+  command = "npm ci --include=dev --no-audit --no-fund && npm run build"
+  publish = ".next"
+
+[build.environment]
+  # Next.js 16 requires Node.js >= 20.9; 22 matches the repository's existing CI workflow.
+  NODE_VERSION = "22"

@@ -1,6 +1,6 @@
 # OtakuVerse
 
-OtakuVerse is a full-stack media discovery interface for anime, manga, movies, and manga chapters. It combines a React + Vite frontend with the CoorenLabs media API.
+OtakuVerse is a full-stack media discovery interface for anime, manga, movies, and manga chapters. It combines a Next.js frontend with the CoorenLabs media API.
 
 ## Features
 
@@ -17,10 +17,9 @@ OtakuVerse is a full-stack media discovery interface for anime, manga, movies, a
 
 ### Frontend
 
-- React 19
+- Next.js 16 and React 19
 - TypeScript
-- Vite
-- React Router
+- Next.js App Router
 - Zustand
 - Tailwind CSS
 - i18next
@@ -41,7 +40,7 @@ The `backend/` folder contains a minimal Express server that is not used by the 
 
 ```text
 OtakuVerse/
-├── fronted/       # React + Vite web application
+├── fronted/       # Next.js web application
 ├── CoorenLabs/    # Elysia media and scraping API
 ├── backend/       # Legacy Express server
 └── README.md
@@ -87,44 +86,32 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`.
+Open `http://localhost:3000`.
 
 ## Frontend Configuration
 
-The frontend uses `http://localhost:3001` by default. To use another API address, create `fronted/.env`:
+The frontend uses `http://localhost:3001` during development and the production API URL in production. To use another API address, create `fronted/.env.local`:
 
 ```env
-VITE_API_URL=http://localhost:3001
+NEXT_PUBLIC_API_URL=http://localhost:3001
 ```
 
-Restart the Vite development server after changing environment variables.
+Restart the Next.js development server after changing environment variables.
 
-## Deploying the frontend to GitHub Pages
+## Deploying the frontend to Netlify
 
-The workflow in `.github/workflows/deploy-pages.yml` builds and deploys the
-frontend when changes are pushed to `main`. It uses the repository name as the
-project-site base path and publishes a `404.html` fallback so React Router
-routes continue to work after refresh.
+Connect the repository to Netlify and configure the site with:
 
-The site URL will be `https://eduard38655.github.io/OtakuVerse/`.
+- Base directory: `fronted`
+- Build command: `npm run build`
+- Publish directory: leave unset so Netlify's Next.js adapter can serve the
+  App Router, server-rendered pages, and dynamic routes
 
-GitHub Pages hosts static files only; it does not run the CoorenLabs API. Before
-deploying:
-
-1. Deploy CoorenLabs to a public hosting provider that supports its Node.js or
-   Bun runtime. Configure its production environment with `NODE_ENV=production`,
-   `SERVER_ORIGIN` set to the API's public URL, and
-   `CORS_ORIGIN=https://eduard38655.github.io`.
-2. In the GitHub repository, open **Settings → Secrets and variables → Actions
-   → Variables** and create `VITE_API_URL` with the public HTTPS URL of that API
-   (for example, `https://api.example.com`; do not include a trailing slash).
-3. In **Settings → Pages**, set the build and deployment source to **GitHub
-   Actions**.
-4. Push a change to `main`, or run the **Deploy to GitHub Pages** workflow
-   manually from the Actions tab.
-
-The workflow intentionally fails if `VITE_API_URL` is missing, rather than
-publishing a site that calls `localhost`.
+Set `NEXT_PUBLIC_API_URL` to the public HTTPS URL of the deployed CoorenLabs API.
+Set `NEXT_PUBLIC_SITE_URL` to the canonical frontend URL if using a custom
+domain. Netlify automatically detects and configures its Next.js adapter;
+`.github/workflows/ci.yml` runs lint, typecheck, and build checks but does not
+deploy a second, incompatible static copy to GitHub Pages.
 
 ## SEO and indexing
 
@@ -136,7 +123,7 @@ build generates `sitemap-index.xml` and separate sitemap files for eligible
 anime, manga/manhwa/manhua/comic, novel, and webtoon details using the configured
 API. It excludes adult manga, movies, duplicate URLs, and manga records without
 useful descriptive metadata. `robots.txt` points crawlers to the sitemap index.
-Set `VITE_API_URL` to the reachable public API URL in the Netlify build
+Set `NEXT_PUBLIC_API_URL` to the reachable public API URL in the Netlify build
 environment so detail sitemaps can be generated; without it, the build warns
 and includes only the static catalog and landing routes. `SITEMAP_SITE_URL`
 can override the public site URL (default:
@@ -175,7 +162,7 @@ Example:
 PORT=3001
 NODE_ENV=development
 SERVER_ORIGIN=http://localhost:3001
-CORS_ORIGIN=http://localhost:5173
+CORS_ORIGIN=http://localhost:3000
 CORS_CREDENTIALS=false
 ```
 
@@ -225,10 +212,10 @@ Its default Docker Compose configuration serves the API on port `3000`. Ensure `
 ```bash
 cd fronted
 npm run build
-npm run preview
+npm run start
 ```
 
-The production build is generated in `fronted/dist/`.
+Next.js generates the production build in `fronted/.next/`.
 
 ## Development Checks
 

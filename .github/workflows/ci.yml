@@ -1,0 +1,51 @@
+name: Validate Next.js app
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "fronted/**"
+      - "netlify.toml"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: fronted/package-lock.json
+
+      - name: Install dependencies
+        working-directory: fronted
+        run: npm ci
+
+      - name: Lint
+        working-directory: fronted
+        run: npm run lint
+
+      - name: Typecheck
+        working-directory: fronted
+        run: npm run typecheck
+
+      - name: Build
+        working-directory: fronted
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+        run: npm run build

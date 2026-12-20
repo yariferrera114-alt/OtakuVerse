@@ -56,8 +56,8 @@ export const animeRoutes = new Elysia({ prefix: "/anime" })
           "GET /anime/animeunity/watch/*                       → Stream sources (format: animeId/epId)",
         ],
         animelok: [
-          "GET /anime/animelok/episodes/:anilistId?page={page}&pageSize={pageSize}    → Episode list",
-          "GET /anime/animelok/stream/:anilistId/:episode                             → Sub/dub embed sources",
+          "GET /anime/animelok/episodes/:id?page={page}&pageSize={pageSize}    → Episode list",
+          "GET /anime/animelok/stream/:id/:episode                             → Sub/dub embed sources",
         ],
         miruro: [
           "GET /anime/miruro/search/:query               → Search titles",

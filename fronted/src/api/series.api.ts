@@ -375,6 +375,7 @@ export function getFilteredSeries(
     tags?: string[];
     season?: "WINTER" | "SPRING" | "SUMMER" | "FALL";
     year?: number;
+    excludeGenres?: string[];
   } = {},
 ): Promise<SeriesPage> {
   const params = new URLSearchParams({
@@ -383,6 +384,7 @@ export function getFilteredSeries(
   });
   if (filter.genres?.length) params.set("genres", filter.genres.join(","));
   if (filter.tags?.length) params.set("tags", filter.tags.join(","));
+  if (filter.excludeGenres?.length) params.set("excludeGenres", filter.excludeGenres.join(","));
   if (filter.season) params.set("season", filter.season);
   if (filter.year) params.set("year", String(filter.year));
 

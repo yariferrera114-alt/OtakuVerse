@@ -47,23 +47,25 @@ export const animelokAnimeRoutes = new Elysia({ prefix: "/animelok" })
     name: "animelok",
     version: "1.0",
     description:
-      "Anime provider backed by animelok.cc — episode lists and embed stream sources keyed by AniList ID.",
+      "Anime provider backed by animelok.cc — episode lists and embed stream sources.",
     endpoints: [
-      prefix + "/episodes/:anilistId?page=&pageSize=",
-      prefix + "/stream/:anilistId/:episode?quality=",
+      prefix + "/episodes/:id?page=&pageSize=",
+      prefix + "/stream/:id/:episode?quality=",
     ],
   })
 
   .get(
-    "/episodes/:anilistId",
-    ({ params: { anilistId }, query, set }) => {
+    "/episodes/:id",
+    ({ params: { id }, query, set }) => {
       const page = Math.max(Math.floor(Number(query.page)) || 0, 0);
       const size = Math.max(Math.floor(Number(query.pageSize)) || 30, 1);
+      // ID de AnimeLok son números enteros puros (ej: 219507)
+      // Pasamos el ID directamente al scraper
       return respond(
-        `animelok:episodes:${anilistId}`,
+        `animelok:episodes:${id}`,
         EPISODES_CACHE_TTL,
         set,
-        () => scrapeEpisodes(anilistId),
+        () => scrapeEpisodes(id),
         (list) => list.episodes.length > 0,
         (list) => ({
           episodes: list.episodes.slice(page * size, (page + 1) * size),
@@ -73,7 +75,7 @@ export const animelokAnimeRoutes = new Elysia({ prefix: "/animelok" })
       );
     },
     {
-      params: t.Object({ anilistId: t.String() }),
+      params: t.Object({ id: t.String() }),
       query: t.Object({
         page: t.Optional(t.Number({ default: 0 })),
         pageSize: t.Optional(t.Number({ default: 30 })),
@@ -81,19 +83,19 @@ export const animelokAnimeRoutes = new Elysia({ prefix: "/animelok" })
       detail: {
         tags: ["anime"],
         summary: "animelok — Episode List",
-        description: "Returns a paginated episode list for an anime identified by its AniList ID.",
+        description: "Returns a paginated episode list for an anime identified by its AnimeLok ID.",
       },
     },
   )
 
   .get(
-    "/stream/:anilistId/:episode",
-    ({ params: { anilistId, episode }, query, set }) =>
+    "/stream/:id/:episode",
+    ({ params: { id, episode }, query, set }) =>
       respond(
-        `animelok:stream:${anilistId}:${episode}`,
+        `animelok:stream:${id}:${episode}`,
         STREAM_CACHE_TTL,
         set,
-        () => scrapeStream(anilistId, episode),
+        () => scrapeStream(id, episode),
         ({ sub, dub }) => sub.embeds.length > 0 || dub.embeds.length > 0,
         (tracks) => ({
           episodeNumber: parseInt(episode, 10),
@@ -103,7 +105,7 @@ export const animelokAnimeRoutes = new Elysia({ prefix: "/animelok" })
       ),
     {
       params: t.Object({
-        anilistId: t.String(),
+        id: t.String(),
         episode: t.String(),
       }),
       query: t.Object({

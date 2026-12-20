@@ -151,6 +151,13 @@ export function invalidFilter(params: Record<string, string | undefined>) {
   return null;
 }
 
+function listToExcludeParam(values: string[]): string {
+  // Converts an array of genre names to a GraphQL format_not parameter
+  // e.g., ["RPG", "VIDEO_GAME"] -> "GENRE_NOT_IN: [RPG, VIDEO_GAME]"
+  // But since Miruro uses AniList-compatible format, we use genre_in reverse
+  return values.map(v => `"${v}"`).join(", ");
+}
+
 export class Miruro {
   private static async anilistQuery(query: string, variables?: Record<string, unknown>) {
     const key = `miruro:anilist:${createHash("sha256")
@@ -262,6 +269,9 @@ export class Miruro {
       if (tags.length > 0) add("tag_in", "[String]", tags);
       else if (params.tag) add("tag", "String", params.tag);
       if (params.year) add("seasonYear", "Int", Number(params.year));
+      // Handle excludeGenres: add genre_not_in to exclude specified genres
+      const excludeGenres = list(params.excludeGenres);
+      if (excludeGenres.length > 0) add("genre_not_in", "[String]", excludeGenres);
       for (const [name, [type, values]] of Object.entries(ENUMS)) {
         const value = params[name]?.toUpperCase();
         if (value && values.includes(value)) add(name, type, value);

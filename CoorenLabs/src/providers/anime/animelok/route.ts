@@ -7,7 +7,7 @@ import { scrapeStream } from "./scrapers/stream";
 const EPISODES_CACHE_TTL = 3600 * 6;
 const STREAM_CACHE_TTL = 3600 * 2;
 
-const prefix = "/anime/animelok";
+const prefix = "/Animes/animelok";
 
 async function respond<T, R>(
   key: string,
@@ -52,7 +52,7 @@ export const animelokAnimeRoutes = new Elysia({ prefix: "/animelok" })
       prefix + "/episodes/:id?page=&pageSize=",
       prefix + "/stream/:id/:episode?quality=",
     ],
-  })
+  }))
 
   .get(
     "/episodes/:id",

@@ -51,7 +51,7 @@ export const anilistMetaRoutes = new Elysia({ prefix: "/anilist" })
       prefix + "/home                        → Home page (spotlight + sections)",
       prefix +
         "/:category                   → Specific home category (e.g. spotlight, recently-added)",
-      prefix + "/anime/:id                   → Full anime metadata",
+      prefix + "/Animes/:id                   → Full anime metadata",
       prefix + "/manga/:id                   → Full manga / light novel metadata",
       prefix + "/search/:query?page=&perPage= → AniList search",
     ],
@@ -132,7 +132,7 @@ export const anilistMetaRoutes = new Elysia({ prefix: "/anilist" })
   )
 
   .get(
-    "/anime/:id",
+    "/Animes/:id",
     ({ params: { id }, set }) => {
       if (!/^\d+$/.test(id)) {
         set.status = 400;

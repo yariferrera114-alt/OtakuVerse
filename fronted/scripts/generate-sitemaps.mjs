@@ -133,7 +133,7 @@ function animeUrl(series) {
 }
 
 async function collectAnime(baseUrl) {
-  const endpoint = "/anime/miruro/popular";
+  const endpoint = "/Animes/miruro/popular";
   const firstUrl = apiUrl(baseUrl, `${endpoint}?page=1&perPage=50`);
   const firstPage = await fetchJson(firstUrl);
   if (!Array.isArray(firstPage.results)) {

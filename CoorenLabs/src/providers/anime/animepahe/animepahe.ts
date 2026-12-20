@@ -93,7 +93,7 @@ export class Animepahe {
 
   static async info(id: string): Promise<AnimeMeta | null> {
     try {
-      const $ = await this.page(`/anime/${id}`);
+      const $ = await this.page(`/Animes/${id}`);
       if (!$) return null;
 
       const synopsis = $(".anime-synopsis");

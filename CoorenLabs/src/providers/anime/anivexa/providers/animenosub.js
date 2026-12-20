@@ -38,7 +38,7 @@ async function search(query) {
 }
 
 async function scrapeSeries(slug) {
-  const html = await fetchHtml(`${BASE}/anime/${slug}/`, { Referer: BASE });
+  const html = await fetchHtml(`${BASE}/Animes/${slug}/`, { Referer: BASE });
   const slugIsDub = /(?:^|[-\s])dub(?:$|[-\s])/i.test(slug);
   const episodes = new Map();
   for (const match of html.matchAll(

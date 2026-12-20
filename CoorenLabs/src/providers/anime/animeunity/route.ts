@@ -1,7 +1,7 @@
 import { Elysia, t } from "elysia";
 import { AnimeUnity, AnimeUnityUnavailable } from "./animeunity";
 
-const prefix = "/anime/animeunity";
+const prefix = "/Animes/animeunity";
 
 const ANIME_ID = /^(\d+)(?:-[\w-]*)?$/;
 const EPISODE_ID = /^(?:\d+\/)?(\d+)$/;

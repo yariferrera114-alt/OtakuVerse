@@ -12,7 +12,7 @@ const CACHEABLE_PATH = /^\/(meta|manga|anime\/(?!anivexa\/(?:stream|embed|source
 function shouldUseRenderFallback(pathname: string) {
   return (
     pathname.startsWith("/meta/anilist/") ||
-    pathname.startsWith("/anime/miruro/")
+    pathname.startsWith("/Animes/miruro/")
   );
 }
 

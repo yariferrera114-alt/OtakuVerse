@@ -3,7 +3,7 @@ import { Animepahe, AnimepaheUnavailable } from "./animepahe";
 
 const encoder = new TextEncoder();
 
-const prefix = "/anime/animepahe";
+const prefix = "/Animes/animepahe";
 
 async function guard(set: { status?: number | string }, task: () => Promise<unknown>) {
   try {

@@ -1,7 +1,7 @@
 import { Elysia, t } from "elysia";
 import { AnimeSaturn, AnimeSaturnUnavailable } from "./animesaturn";
 
-const prefix = "/anime/animesaturn";
+const prefix = "/Animes/animesaturn";
 
 const SLUG = /^[\w-]+$/;
 const EPISODE = /^[\w-]+\/ep-[\w.-]+$/;

@@ -53,7 +53,7 @@ async function hasMegaPlayDub(malId, episode) {
 
 export async function getEpisodes(anilistId, ctx = {}) {
   const malId = await malIdFor(anilistId, ctx);
-  const html = await fetchText(`${BASE}/anime?anime=${malId}`, { label: LABEL });
+  const html = await fetchText(`${BASE}/Animes?anime=${malId}`, { label: LABEL });
   const total = Number(islandProps(html, "EpisodeBrowser")?.totalEpisodes) || 0;
   const numbers = total
     ? Array.from({ length: total }, (_, index) => index + 1)

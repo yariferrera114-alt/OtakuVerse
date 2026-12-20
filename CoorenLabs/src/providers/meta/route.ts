@@ -13,7 +13,7 @@ export const metaRoutes = new Elysia({ prefix: "/meta" })
       endpoints: {
         anilist: [
           "GET /meta/anilist/home              → Home page (spotlight + sections)",
-          "GET /meta/anilist/anime/:id         → Full anime metadata",
+          "GET /meta/anilist/Animes/:id         → Full anime metadata",
           "GET /meta/anilist/search/:query     → AniList search",
         ],
       },

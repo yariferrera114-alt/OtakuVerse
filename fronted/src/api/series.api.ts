@@ -212,7 +212,7 @@ function getAnimelokEpisodes(
       error?: string;
       data?: { episodes?: AnimelokEpisode[]; total?: number };
     }>(
-      `/anime/animelok/episodes/${encodeURIComponent(String(id))}?${params}`,
+      `/Animes/animelok/episodes/${encodeURIComponent(String(id))}?${params}`,
       30_000,
       5 * 60 * 1000,
     );
@@ -252,7 +252,7 @@ export function getRecentSeries(page = 1, perPage = 24): Promise<SeriesPage> {
     perPage: String(perPage),
   });
 
-  return request<SeriesPage>(`/anime/miruro/recent?${params}`);
+  return request<SeriesPage>(`/Animes/miruro/recent?${params}`);
 }
 
 export function getComingSoonMedia(): Promise<ComingSoonMedia[]> {
@@ -354,7 +354,7 @@ export function searchSeries(
   });
 
   return request<SeriesPage>(
-    `/anime/miruro/search/${encodeURIComponent(query)}?${params}`,
+    `/Animes/miruro/search/${encodeURIComponent(query)}?${params}`,
   );
 }
 
@@ -364,7 +364,7 @@ export function getPopularSeries(page = 1, perPage = 24): Promise<SeriesPage> {
     perPage: String(perPage),
   });
 
-  return request<SeriesPage>(`/anime/miruro/popular?${params}`);
+  return request<SeriesPage>(`/Animes/miruro/popular?${params}`);
 }
 
 export function getFilteredSeries(
@@ -388,14 +388,14 @@ export function getFilteredSeries(
   if (filter.season) params.set("season", filter.season);
   if (filter.year) params.set("year", String(filter.year));
 
-  return request<SeriesPage>(`/anime/miruro/filter?${params}`);
+  return request<SeriesPage>(`/Animes/miruro/filter?${params}`);
 }
 
 export function getSeriesDetails(id: number | string): Promise<SeriesDetail> {
   const cacheKey = String(id);
   return cachedRequest(seriesDetailCache, cacheKey, async () => {
     const raw = await request<RawSeriesDetail>(
-      `/anime/miruro/info/${encodeURIComponent(id)}`,
+      `/Animes/miruro/info/${encodeURIComponent(id)}`,
       20_000,
       10 * 60 * 1000,
     );
@@ -413,7 +413,7 @@ export async function getChapters(
   return cachedRequest(episodeCache, cacheKey, async () => {
     // Try preferred provider first, fall back to others
     if (preferredProvider && preferredProvider !== "animelok") {
-      const episodesPath = `/anime/anivexa/episodes/${preferredProvider}/${encodeURIComponent(
+      const episodesPath = `/Animes/anivexa/episodes/${preferredProvider}/${encodeURIComponent(
         id,
       )}?map=false`;
       const response = await request<SeriesEpisodesResponse>(
@@ -427,7 +427,7 @@ export async function getChapters(
 
     // Try anivexa as fallback (doesn't depend on animelok scraper)
     try {
-      const episodesPath = `/anime/anivexa/episodes/${encodeURIComponent(id)}`;
+      const episodesPath = `/Animes/anivexa/episodes/${encodeURIComponent(id)}`;
       const response = await request<SeriesEpisodesResponse>(
         episodesPath,
         30_000,
@@ -447,7 +447,7 @@ export async function getChapters(
     ];
     for (const provider of knownProviders) {
       try {
-        const episodesPath = `/anime/anivexa/episodes/${provider}/${encodeURIComponent(
+        const episodesPath = `/Animes/anivexa/episodes/${provider}/${encodeURIComponent(
           id,
         )}?map=false`;
         const response = await request<SeriesEpisodesResponse>(
@@ -483,7 +483,7 @@ export async function getEpisodePreview(
   return cachedRequest(episodePreviewCache, cacheKey, async () => {
     try {
       const response = await request<SeriesEpisodesResponse>(
-        `/anime/anivexa/episodes/preview/${encodeURIComponent(id)}`,
+        `/Animes/anivexa/episodes/preview/${encodeURIComponent(id)}`,
         20_000,
         5 * 60 * 1000,
       );
@@ -578,7 +578,7 @@ export async function getAnimelokStream(
     error?: string;
     data?: AnimelokStream;
   }>(
-    `/anime/animelok/stream/${encodeURIComponent(String(anilistId))}/${encodeURIComponent(String(episode))}`,
+    `/Animes/animelok/stream/${encodeURIComponent(String(anilistId))}/${encodeURIComponent(String(episode))}`,
   );
   if (!response.success || !response.data) {
     throw new Error(response.error ?? "No se pudieron cargar las fuentes del episodio.");
@@ -613,7 +613,7 @@ export async function getProviderEpisodePlayback(
     error?: string;
     streams?: EpisodeVideoSource[];
   }>(
-    `/anime/anivexa/watch/${encodeURIComponent(provider)}/${encodeURIComponent(String(anilistId))}/${audio}/${encodeURIComponent(providerEpisode)}`,
+    `/Animes/anivexa/watch/${encodeURIComponent(provider)}/${encodeURIComponent(String(anilistId))}/${audio}/${encodeURIComponent(providerEpisode)}`,
   );
   if (!response.streams?.length) {
     throw new Error(response.error ?? "No se encontraron fuentes para esta versión.");
@@ -652,6 +652,6 @@ export function getSeriesRecommendations(
   });
 
   return request<SeriesRecommendationsPage>(
-    `/anime/miruro/recommendations/${encodeURIComponent(id)}?${params}`,
+    `/Animes/miruro/recommendations/${encodeURIComponent(id)}?${params}`,
   );
 }

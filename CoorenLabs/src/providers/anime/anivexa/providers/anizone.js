@@ -79,7 +79,7 @@ function formatName(value) {
 
 async function search(query) {
   const items = jsonArgument(
-    (await fetchPage(`/anime?search=${encodeURIComponent(query)}`)).raw,
+    (await fetchPage(`/Animes?search=${encodeURIComponent(query)}`)).raw,
     ITEMS,
   );
   return (Array.isArray(items) ? items : [])
@@ -209,7 +209,7 @@ async function nextPage(state, slug) {
       "X-CSRF-TOKEN": state.csrf,
       "X-Requested-With": "XMLHttpRequest",
       Origin: BASE,
-      Referer: `${BASE}/anime/${slug}`,
+      Referer: `${BASE}/Animes/${slug}`,
       Cookie: state.cookies,
     },
     body: JSON.stringify({
@@ -242,7 +242,7 @@ async function nextPage(state, slug) {
 }
 
 async function scrapeSeries(slug, limit) {
-  const initial = await fetchPage(`/anime/${slug}`);
+  const initial = await fetchPage(`/Animes/${slug}`);
   let state = livewireState(initial.raw, initial.cookies);
   const items = [...state.items];
   for (
@@ -255,7 +255,7 @@ async function scrapeSeries(slug, limit) {
   }
   const episodes = parseEpisodes(items);
   if (state.hasMore && items.length < limit && episodes.size) {
-    const { raw } = await fetchPage(`/anime/${slug}/${episodes.keys().next().value}`);
+    const { raw } = await fetchPage(`/Animes/${slug}/${episodes.keys().next().value}`);
     for (const [number, episode] of sidebarEpisodes(raw, slug))
       if (!episodes.has(number)) episodes.set(number, episode);
   }
@@ -325,7 +325,7 @@ export async function getEpisodes(anilistId, ctx = {}) {
 
 async function watchPage(slug, number) {
   try {
-    return (await fetchPage(`/anime/${slug}/${number}`)).raw;
+    return (await fetchPage(`/Animes/${slug}/${number}`)).raw;
   } catch (error) {
     if (error.upstreamStatus === 404) return null;
     throw error;
@@ -362,7 +362,7 @@ export async function watch(anilistId, audio, episode) {
   let page = await watchPage(series.slug, episode);
   let current = episode;
   if (!page) {
-    const initial = await fetchPage(`/anime/${series.slug}`);
+    const initial = await fetchPage(`/Animes/${series.slug}`);
     const latest = parseEpisodes(livewireState(initial.raw, initial.cookies).items)
       .keys()
       .next().value;

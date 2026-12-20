@@ -48,7 +48,7 @@ export class AnimeSaturn {
         const card = $(el);
         const href = card.attr("href") ?? "";
         return {
-          id: href.replace(/^\/anime\//, ""),
+          id: href.replace(/^\/Animes\//, ""),
           title: card.find(".ac__title").text().trim() || (card.find("img").attr("alt") ?? ""),
           url: absolute(href),
           image: card.find("img").attr("src") ?? "",
@@ -59,7 +59,7 @@ export class AnimeSaturn {
   }
 
   static async info(id: string): Promise<AnimeSaturnInfo | null> {
-    const url = `${BASE_URL}/anime/${id}`;
+    const url = `${BASE_URL}/Animes/${id}`;
     const html = await this.load(url);
     if (!html) return null;
     const $ = cheerio.load(html);
@@ -105,7 +105,7 @@ export class AnimeSaturn {
   }
 
   static async streams(episodeId: string): Promise<AnimeSaturnStreams | null> {
-    const html = await this.load(`${BASE_URL}/anime/${episodeId}`);
+    const html = await this.load(`${BASE_URL}/Animes/${episodeId}`);
     if (!html) return null;
     const data = cheerio.load(html)("[x-data^='watchPage(']").attr("x-data");
     if (!data) return null;

@@ -1,7 +1,7 @@
 import { Elysia } from "elysia";
 import anivexaWorker, { PROVIDER_NAMES, ROUTES } from "./index.js";
 
-const BASE_PATH = "/anime/anivexa";
+const BASE_PATH = "/Animes/anivexa";
 
 export const anivexaRoutes = new Elysia({ prefix: "/anivexa" })
   .get(
@@ -17,7 +17,7 @@ export const anivexaRoutes = new Elysia({ prefix: "/anivexa" })
   )
   .get("/*", ({ request }) => {
     const url = new URL(request.url);
-    url.pathname = url.pathname.replace(/^\/anime\/anivexa/, "") || "/";
+    url.pathname = url.pathname.replace(/^\/Animes\/anivexa/, "") || "/";
     return anivexaWorker.fetch(
       new Request(url, { headers: request.headers, signal: request.signal }),
       {

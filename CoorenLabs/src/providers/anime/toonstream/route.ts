@@ -9,7 +9,7 @@ const LIST_TTL = 43_200;
 const SERIES_INFO_TTL = 3600 * 24 * 3;
 const NO_DATA = "No Data Scraped!";
 
-const prefix = "/anime/toonstream";
+const prefix = "/Animes/toonstream";
 const pageParam = t.Optional(t.Number({ default: 1, minimum: 1 }));
 
 async function attempt<T>(producer: () => Promise<T>) {

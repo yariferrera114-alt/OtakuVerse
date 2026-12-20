@@ -1,6 +1,5 @@
 import type {
   Manga,
-  MangaChapter,
   MangaChapterRead,
   MangaChapterProviderName,
   MangaProviderChapter,
@@ -9,7 +8,7 @@ import type {
   MangaGenre,
 } from "../interfaces/manga.interface";
 import { API_URL } from "./baseUrl";
-import { cachedRequest, fetchJson } from "./request-cache";
+import { fetchJson } from "./request-cache";
 
 interface ApiResponse<T> {
   success: boolean;
@@ -48,13 +47,6 @@ interface AllMangaCard {
   genres?: string[];
   countryOrigin?: string;
   is18plus?: boolean;
-}
-
-interface AllMangaList {
-  provider: string;
-  total: number;
-  page: number;
-  results: AllMangaCard[];
 }
 
 interface AllMangaDetail {
@@ -414,7 +406,6 @@ export async function getAdultMangaCatalog(
   page: number = 1,
   limit: number = 20,
 ): Promise<MangaCatalogPage> {
-  const type = category === "all" ? undefined : category;
   const params = new URLSearchParams({ category: String(category), page: String(page), limit: String(limit) });
   return request<MangaCatalogPage>(`/manga/allmanga/catalog?${params}`);
 }
@@ -463,15 +454,23 @@ export async function getMangaProviderChapterList(
   return result;
 }
 
+interface MangaFormatChaptersResult {
+  chapters: MangaProviderChapter[];
+  errors: string[];
+  allProvidersFailed: boolean;
+}
+
 /**
  * Gets manga format chapters (for webtoons, novels, etc.)
  */
 export async function getMangaFormatChapters(
   mangaId: string,
   section: string,
-): Promise<any> {
+): Promise<MangaFormatChaptersResult> {
   const params = new URLSearchParams({ section, mangaId });
-  return request(`/manga/mangaball/format/chapters?${params}`);
+  return request<MangaFormatChaptersResult>(
+    `/manga/mangaball/format/chapters?${params}`,
+  );
 }
 
 /**

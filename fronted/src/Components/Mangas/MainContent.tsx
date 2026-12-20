@@ -1,12 +1,20 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "../../navigation";
-import type { MangaCategory } from "../../api/manga.api";
-import type { Manga } from "../../interfaces/manga.interface";
 import {
-  useMangaCatalogQuery,
-  useUnifiedMangaOverview,
-} from "../../query/content";
+  getMangaCatalogPage,
+  getMangaTags,
+  getLatestMangas,
+  getPopularMangas,
+  getRecommendedMangas,
+  searchMangas,
+  type MangaCategory,
+  type MangaCatalogPage,
+} from "../../api/manga.api";
+import type {
+  Manga,
+  MangaGenre,
+} from "../../interfaces/manga.interface";
 import Carousel from "../Commun/Carousel";
 import ComingSoonSection from "../Commun/ComingSoonSection";
 import { MediaGridSkeleton } from "../Commun/LoadingSkeleton";
@@ -14,12 +22,8 @@ import MediaCard from "../Commun/MediaCard";
 import { RecentMangaPublications } from "../Commun/RecentPublications";
 import Seo from "../Commun/Seo";
 import ViewAllButton from "../Commun/ViewAllButton";
-import { filterMangasByCategoryAndAdult, hasChapters } from "../../api/manga.api";
 
 const pageSize = 24;
-
-// Class names for components
-const h1ClassName = "mb-3 text-3xl font-black tracking-tight";
 const featuredGenres = [
   { id: "fantasy", key: "catalogGenreFantasy", aliases: ["fantasy", "fantasía"] },
   { id: "action", key: "catalogGenreAction", aliases: ["action", "acción"] },
@@ -52,8 +56,7 @@ function normalizeGenre(value: string) {
 function getMangaGenres(manga: Manga) {
   return [...(manga.genres ?? []), ...(manga.tags ?? [])]
     .map((genre) => genre.name ?? genre.tag)
-    .filter((genre): genre is string => Boolean(genre))
-    .slice(0, 4);
+    .filter((genre): genre is string => Boolean(genre));
 }
 
 function getPageNumbers(currentPage: number, totalPages: number) {
@@ -83,8 +86,6 @@ function MangaCard({
   const { t } = useTranslation();
   const title = manga.title;
   const views = manga.stats_count?.views ?? manga.views;
-  const showChapterPreview =
-    showChapters && !manga._id.startsWith("allmanga-");
   const destination = `/${encodeURIComponent(manga.slug ?? manga._id)}/details/${encodeURIComponent(manga._id)}?type=${category}`;
   const genres = [...(manga.genres ?? []), ...(manga.tags ?? [])]
     .map((genre) => genre.name ?? genre.tag)
@@ -114,13 +115,11 @@ function MangaCard({
     <MediaCard
       title={title}
       image={manga.thumbnail}
-      to={destination}
       horizontal={compact}
-      largePoster={false}
-      hideTitle={false}
+      to={destination}
     >
       {!compact && (
-        <p className="media-card__metadata [color:var(--app-muted)] [font-size:0.82rem] [.media-grid--recent:not(.series-recent-grid)_&]:[font-size:0.76rem]">
+        <p className="media-card__metadata [color:var(--app-muted)] [font-size:0.82rem] [.media-grid--recent_&]:[font-size:0.76rem]">
           {t(category)}
           {manga.originalLanguage && ` · ${manga.originalLanguage.toUpperCase()}`}
           {status && ` · ${status}`}
@@ -152,7 +151,7 @@ function MangaCard({
           )}
         </p>
       )}
-      {showChapterPreview && (
+      {showChapters && (
         <RecentMangaPublications
           mangaId={manga._id}
           title={manga.slug ?? manga._id}
@@ -172,17 +171,28 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
   const language = i18n.resolvedLanguage ?? "en";
   const category = routeType;
 
-  const overviewQuery = useUnifiedMangaOverview(category);
-  const overview = overviewQuery.data;
-  const tags = overview.tags;
-  const tagsError = overview.errors.tags ?? null;
-
-  // Filter mangas by category and adult content rules
-  const filteredMangas = useMemo(() => {
-    if (!overview) return [];
-    return filterMangasByCategoryAndAdult(overview.popular, category);
-  }, [overview?.popular, category]);
-
+  const [popularState, setPopularState] = useState<{
+    category: MangaCategory;
+    mangas: Manga[];
+    error: string | null;
+  } | null>(null);
+  const [recommendationsState, setRecommendationsState] = useState<{
+    category: MangaCategory;
+    mangas: Manga[];
+    error: string | null;
+  } | null>(null);
+  const [latestState, setLatestState] = useState<{
+    category: MangaCategory;
+    mangas: Manga[];
+    error: string | null;
+  } | null>(null);
+  const [linkedSearchState, setLinkedSearchState] = useState<{
+    query: string;
+    mangas: Manga[];
+    error: string | null;
+  } | null>(null);
+  const [tags, setTags] = useState<MangaGenre[]>([]);
+  const [tagsError, setTagsError] = useState<string | null>(null);
   const [catalogCategory, setCatalogCategory] = useState<MangaCategory | null>(
     linkedSearchQuery ? category : null,
   );
@@ -196,69 +206,72 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
     Record<string, string[]>
   >({});
   const [page, setPage] = useState(1);
+  const [catalogState, setCatalogState] = useState<{
+    key: string;
+    page: MangaCatalogPage | null;
+    error: string | null;
+  } | null>(null);
   const showCatalog =
     category !== null &&
     (catalogCategory === category || Boolean(linkedSearchQuery));
-  const selectedTagIds = useMemo(
-    () =>
-      selectedGenreKeys.flatMap((genreKey) => {
-        if (genreKey.startsWith("tag:")) return [genreKey.slice(4)];
-        const featuredGenre = featuredGenres.find(
-          (genre) => genre.id === genreKey,
-        );
-        if (!featuredGenre) return [];
-        const tag = tags.find((item) =>
-          featuredGenre.aliases.some(
-            (alias) =>
-              normalizeGenre(item.name ?? item.tag ?? "") ===
-              normalizeGenre(alias),
-          ),
-        );
-        return tag?.id_tags ? [tag.id_tags] : [];
-      }),
-    [selectedGenreKeys, tags],
-  );
-  const catalogQuery = useMangaCatalogQuery({
-    category,
-    page,
-    limit: pageSize,
-    tagIds: selectedTagIds,
-    search: linkedSearchQuery,
-    enabled: showCatalog,
+  const selectedTagIds = selectedGenreKeys.flatMap((genreKey) => {
+    if (genreKey.startsWith("tag:")) return [genreKey.slice(4)];
+    const featuredGenre = featuredGenres.find((genre) => genre.id === genreKey);
+    if (!featuredGenre) return [];
+    const tag = tags.find((item) =>
+      featuredGenre.aliases.some(
+        (alias) =>
+          normalizeGenre(item.name ?? item.tag ?? "") === normalizeGenre(alias),
+      ),
+    );
+    return tag?.id_tags ? [tag.id_tags] : [];
   });
-  const catalogData = useMemo(() => {
-    if (!catalogQuery.data) return { mangas: [] as Manga[], page: null };
-    if (catalogQuery.data.kind === "search") {
-      return { mangas: catalogQuery.data.mangas, page: null };
-    }
-    return {
-      mangas: catalogQuery.data.page.mangas,
-      page: catalogQuery.data.page,
-    };
-  }, [catalogQuery.data]);
-  const popularMangas = filteredMangas;
-  const popularError = overview?.errors?.popular ?? null;
-  const popularLoading = overviewQuery.isPending;
-  const recommendedMangas = useMemo(() => {
-    if (!overview) return [];
-    return filterMangasByCategoryAndAdult(overview.recommended, category);
-  }, [overview?.recommended, category]);
-  const recommendationsError = overview?.errors?.recommended ?? null;
-  const recommendationsLoading = overviewQuery.isPending;
-  const recentMangas = useMemo(() => {
-    if (!overview) return [];
-    return filterMangasByCategoryAndAdult(overview.latest, category);
-  }, [overview?.latest, category]);
-  const latestError = overview?.errors?.latest ?? null;
-  const latestLoading = overviewQuery.isPending;
-  const catalogPage = catalogData.page;
-  const catalogError =
-    catalogQuery.error instanceof Error
-      ? catalogQuery.error.message
+  const selectedTagsKey = [...new Set(selectedTagIds)].join(",");
+  const popularMangas =
+    category && popularState?.category === category
+      ? popularState.mangas
+      : [];
+  const popularError =
+    category && popularState?.category === category
+      ? popularState.error
       : null;
-  const catalogLoading =
-    catalogQuery.isPending || catalogQuery.isFetching;
-  const catalogMangas = catalogData.mangas;
+  const popularLoading = category !== null && popularState?.category !== category;
+  const recommendedMangas =
+    category && recommendationsState?.category === category
+      ? recommendationsState.mangas
+      : [];
+  const recommendationsError =
+    category && recommendationsState?.category === category
+      ? recommendationsState.error
+      : null;
+  const recommendationsLoading =
+    category !== null && recommendationsState?.category !== category;
+  const recentMangas =
+    category && latestState?.category === category ? latestState.mangas : [];
+  const latestError =
+    category && latestState?.category === category ? latestState.error : null;
+  const latestLoading = category !== null && latestState?.category !== category;
+  const catalogKey =
+    category && showCatalog
+      ? `${category}:${page}:${selectedGenreKeys.join(",")}`
+      : null;
+  const catalogPage =
+    catalogKey && catalogState?.key === catalogKey ? catalogState.page : null;
+  const catalogError = linkedSearchQuery
+    ? linkedSearchState?.query === linkedSearchQuery
+      ? linkedSearchState.error
+      : null
+    : catalogKey && catalogState?.key === catalogKey
+      ? catalogState.error
+      : null;
+  const catalogLoading = linkedSearchQuery
+    ? linkedSearchState?.query !== linkedSearchQuery
+    : catalogKey !== null && catalogState?.key !== catalogKey;
+  const catalogMangas = linkedSearchQuery
+    ? linkedSearchState?.query === linkedSearchQuery
+      ? linkedSearchState.mangas
+      : []
+    : catalogPage?.mangas ?? [];
   const reportAvailableLanguages = useCallback(
     (mangaId: string, languages: string[]) => {
       setAvailableLanguagesById((current) => {
@@ -275,6 +288,140 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
     },
     [],
   );
+
+  useEffect(() => {
+    if (!linkedSearchQuery || !category) return;
+    let active = true;
+    searchMangas(linkedSearchQuery, 1, pageSize)
+      .then((mangas) => {
+        if (active) {
+          setLinkedSearchState({
+            query: linkedSearchQuery,
+            mangas,
+            error: null,
+          });
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setLinkedSearchState({
+            query: linkedSearchQuery,
+            mangas: [],
+            error: cause instanceof Error ? cause.message : t("unknownError"),
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [category, linkedSearchQuery, t]);
+
+  useEffect(() => {
+    let active = true;
+    getMangaTags()
+      .then((result) => {
+        if (active) setTags(result);
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setTagsError(
+            cause instanceof Error ? cause.message : t("unknownError"),
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [t]);
+
+  useEffect(() => {
+    if (!category) return;
+    let active = true;
+
+    getPopularMangas(category, 12)
+      .then((result) => {
+        if (active) {
+          setPopularState({ category, mangas: result, error: null });
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setPopularState({
+            category,
+            mangas: [],
+            error: cause instanceof Error ? cause.message : t("unknownError"),
+          });
+        }
+      });
+
+    getRecommendedMangas(category, 12)
+      .then((result) => {
+        if (active) {
+          setRecommendationsState({
+            category,
+            mangas: result,
+            error: null,
+          });
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setRecommendationsState({
+            category,
+            mangas: [],
+            error: cause instanceof Error ? cause.message : t("unknownError"),
+          });
+        }
+      });
+
+    getLatestMangas(1, 30, category)
+      .then((result) => {
+        if (active) setLatestState({ category, mangas: result, error: null });
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setLatestState({
+            category,
+            mangas: [],
+            error: cause instanceof Error ? cause.message : t("unknownError"),
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [category, t]);
+
+  useEffect(() => {
+    if (!catalogKey || !category) return;
+    let active = true;
+
+    getMangaCatalogPage(
+      category,
+      page,
+      pageSize,
+      selectedTagsKey ? selectedTagsKey.split(",") : [],
+    )
+      .then((result) => {
+        if (active) setCatalogState({ key: catalogKey, page: result, error: null });
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setCatalogState({
+            key: catalogKey,
+            page: null,
+            error: cause instanceof Error ? cause.message : t("unknownError"),
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [catalogKey, category, page, selectedTagsKey, t]);
 
   if (!category) {
     return (
@@ -317,7 +464,7 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
         normalizeGenre(tag.name ?? tag.tag ?? "") === normalizeGenre(alias),
       ),
     ),
-    count: catalogMangas.filter((manga) =>
+    count:     catalogMangas.filter((manga) =>
       getMangaGenres(manga).some((name) =>
         genre.aliases.some((alias) => normalizeGenre(name) === normalizeGenre(alias)),
       ),
@@ -346,8 +493,8 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
     const tag = tags.find((item) => `tag:${item.id_tags}` === key);
     return tag?.name ?? tag?.tag ?? key;
   });
-  const filteredCatalogMangas = visibleCatalogMangas.filter(
-    (manga) => {
+  const filteredCatalogMangas = visibleCatalogMangas
+    .filter((manga) => {
       const matchesQuery = manga.title
         .toLocaleLowerCase(language)
         .includes(searchQuery.trim().toLocaleLowerCase(language));
@@ -376,16 +523,49 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
         );
       });
       return matchesQuery && matchesStatus && matchesScore && matchesAllGenres;
-    }
-  )
+    })
     .sort((first, second) => {
-      const firstViews = first.stats_count?.views ?? first.views ?? 0;
-      const secondViews = second.stats_count?.views ?? second.views ?? 0;
-      return secondViews - firstViews;
+      if (sortBy === "title") return first.title.localeCompare(second.title, language);
+      if (sortBy === "rating") return (second.stars ?? -1) - (first.stars ?? -1);
+      return (second.stats_count?.views ?? second.views ?? 0) -
+        (first.stats_count?.views ?? first.views ?? 0);
     });
-  const pageNumbers = getPageNumbers(
-    page,
-    catalogPage?.totalPages ?? 0,
+  const hasActiveFilters =
+    Boolean(
+      searchQuery ||
+      selectedGenreKeys.length > 0 ||
+      selectedLanguage ||
+      selectedStatus ||
+      minimumScore,
+    );
+  const toggleGenreFilter = (key: string) => {
+    setSelectedGenreKeys((current) =>
+      current.includes(key)
+        ? current.filter((value) => value !== key)
+        : [...current, key],
+    );
+    setSelectedLanguage("");
+    setPage(1);
+  };
+  const renderPoster = (manga: Manga) => (
+    <MediaCard
+      key={manga._id}
+      title={manga.title}
+      image={manga.thumbnail}
+      posterOnly
+      to={`/${encodeURIComponent(manga.slug ?? manga._id)}/details/${encodeURIComponent(manga._id)}?type=${category}`}
+    />
+  );
+  const renderMangaWithChapters = (manga: Manga) => (
+    <MangaCard
+      key={manga._id}
+      manga={manga}
+      category={category}
+      language={language}
+      compact
+      showChapters
+      onLanguagesAvailable={reportAvailableLanguages}
+    />
   );
 
   return (
@@ -404,103 +584,327 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
           { name: t(category), path: `/${category}` },
         ]}
       />
-      <h1 className={h1ClassName}>{t(category)}</h1>
+      <h1 className="mb-3 text-3xl font-black tracking-tight">{t(category)}</h1>
       <p className="mb-6 max-w-3xl text-sm leading-6 text-[var(--app-muted)]">
         {t(`seoSections.${category}.intro`)}
       </p>
       {!showCatalog ? (
-        <main className={"media-catalog [--surface:var(--app-surface)] [--text-primary:var(--app-text)] [--text-secondary:var(--app-muted)] [--primary:var(--app-primary)] [--secondary:var(--app-secondary)] [--highlight:var(--app-highlight)] [color:var(--text-primary)] [&_button]:[border:1px_solid_color-mix(in_srgb,_var(--app-muted)_35%,_transparent)] [&_button]:[border-radius:0.5rem] [&_button]:[background:var(--app-surface)] [&_button]:[color:var(--app-text)] [&_button]:[padding:0.45rem_0.7rem] [&_button]:[border-radius:0.5rem] [&_button]:[color:var(--app-text)] [&_button]:[padding:0.45rem_0.7rem] [&_select]:[border:1px_solid_color-mix(in_srgb,_var(--app-muted)_35%,_transparent)] [&_select]:[border-radius:0.5rem] [&_select]:[background:var(--app-surface)] [&_select]:[color:var(--app-text)] [&_select]:[padding:0.45rem_0.7rem] [&_select]:[padding:0.45rem_0.7rem] [&_button]:[border:1px_solid_color-mix(in_srgb,_var(--app-muted)_35%,_transparent)] [&_button]:[background:color-mix(in_srgb,_var(--app-primary)_12%,_var(--app-surface))] [&_button]:[color:var(--app-primary)] [&_button]:[padding:0.45rem_0.7rem] [&_select]:[border:1px_solid_color-mix(in_srgb,_var(--app-muted)_35%,_transparent)] [&_select]:[border-radius:0.5rem] [&_select]:[background:var(--app-surface)] [&_select]:[color:var(--app-text)] [&_select]:[padding:0.45rem_0.7rem]">
-          <Seo
-            title={t(`seoSections.${category}.title`)}
-            description={t(`seoSections.${category}.description`)}
-            pageType="CollectionPage"
-            noIndex={Boolean(linkedSearchQuery)}
-          />
-          <h1 className={h1ClassName}>{t(category)}</h1>
-          <p className="mb-6 max-w-3xl text-sm leading-6 text-[var(--app-muted)]">
-            {t(`seoSections.${category}.intro`)}
-          </p>
-        </main>
+        <>
+          <ComingSoonSection />
+          <section className={"media-catalog__section rounded-3xl border border-white/10 bg-[var(--app-surface)]/65 p-5 shadow-xl shadow-black/10 max-[600px]:rounded-2xl max-[600px]:p-3 [margin:1.4rem_0] [&_>_h2]:[margin:0_0_0.7rem] [&_>_h2]:[font-size:clamp(1rem,_1.5vw,_1.15rem)] [&_>_h2]:[font-weight:750] [&_>_h2]:[letter-spacing:-0.025em] [&_>_h2]:[display:flex] [&_>_h2]:[align-items:center] [&_>_h2]:[gap:0.7rem] [&_>_h2]:[margin-bottom:0.7rem] [&_>_h2::before]:[width:0.22rem] [&_>_h2::before]:[height:1.25rem] [&_>_h2::before]:[border-radius:999px] [&_>_h2::before]:[background:linear-gradient(var(--app-primary),_var(--app-secondary))] [&_>_h2::before]:[content:\"\"}] [border-radius:5px]"}>
+            {popularLoading && <MediaGridSkeleton count={8} />}
+            {popularError && (
+              <p role="status">{t("catalogUnavailable")}</p>
+            )}
+            {!popularLoading && !popularError && popularMangas.length === 0 && (
+              <p>{t("noPopularContent")}</p>
+            )}
+            <Carousel
+              label={t("popularContent", { category: t(category) })}
+              heading={t("popularContent", { category: t(category) })}
+              previousLabel={t("carouselPrevious")}
+              nextLabel={t("carouselNext")}
+              wide
+            >
+              {popularMangas.map(renderPoster)}
+            </Carousel>
+          </section>
+
+          <section className={"media-catalog__section rounded-3xl border border-white/10 bg-[var(--app-surface)]/65 p-5 shadow-xl shadow-black/10 max-[600px]:rounded-2xl max-[600px]:p-3 [margin:1.4rem_0] [&_>_h2]:[margin:0_0_0.7rem] [&_>_h2]:[font-size:clamp(1rem,_1.5vw,_1.15rem)] [&_>_h2]:[font-weight:750] [&_>_h2]:[letter-spacing:-0.025em] [&_>_h2]:[display:flex] [&_>_h2]:[align-items:center] [&_>_h2]:[gap:0.7rem] [&_>_h2]:[margin-bottom:0.7rem] [&_>_h2::before]:[width:0.22rem] [&_>_h2::before]:[height:1.25rem] [&_>_h2::before]:[border-radius:999px] [&_>_h2::before]:[background:linear-gradient(var(--app-primary),_var(--app-secondary))] [&_>_h2::before]:[content:\"\"}] [border-radius:5px]"}>
+            <h2 className="mb-5 text-2xl font-black tracking-tight">{t("latestContent", { category: t(category) })}</h2>
+            {latestLoading && <MediaGridSkeleton count={8} />}
+            {latestError && (
+              <p role="status">{t("catalogUnavailable")}</p>
+            )}
+            {!latestLoading && !latestError && recentMangas.length === 0 && (
+              <p>{t("noCatalogResults")}</p>
+            )}
+            <div className="media-grid media-grid--recent [display:grid] [grid-template-columns:repeat(3,_minmax(0,_1fr))] [gap:1rem] max-[1000px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))] max-[520px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))] [grid-template-columns:repeat(3,_minmax(0,_1fr))] [gap:1rem] max-[1000px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))] max-[760px]:[gap:0.75rem] max-[520px]:[grid-template-columns:minmax(0,_1fr)] max-[520px]:[gap:0.65rem]">
+              {recentMangas.map(renderMangaWithChapters)}
+            </div>
+            <ViewAllButton
+              onClick={() => {
+                setPage(1);
+                setSelectedGenreKeys([]);
+                setSelectedLanguage("");
+                setSearchQuery("");
+                setSelectedStatus("");
+                setMinimumScore("");
+                setCatalogCategory(category);
+              }}
+            >
+              {t("viewAll")}
+            </ViewAllButton>
+          </section>
+
+          <section className={"media-catalog__section rounded-3xl border border-white/10 bg-[var(--app-surface)]/65 p-5 shadow-xl shadow-black/10 max-[600px]:rounded-2xl max-[600px]:p-3 [margin:1.4rem_0] [&_>_h2]:[margin:0_0_0.7rem] [&_>_h2]:[font-size:clamp(1rem,_1.5vw,_1.15rem)] [&_>_h2]:[font-weight:750] [&_>_h2]:[letter-spacing:-0.025em] [&_>_h2]:[display:flex] [&_>_h2]:[align-items:center] [&_>_h2]:[gap:0.7rem] [&_>_h2]:[margin-bottom:0.7rem] [&_>_h2::before]:[width:0.22rem] [&_>_h2::before]:[height:1.25rem] [&_>_h2::before]:[border-radius:999px] [&_>_h2::before]:[background:linear-gradient(var(--app-primary),_var(--app-secondary))] [&_>_h2::before]:[content:\"\"}] [border-radius:5px]"}>
+            {recommendationsLoading && <MediaGridSkeleton count={8} />}
+            {recommendationsError && (
+              <p role="status">{t("catalogUnavailable")}</p>
+            )}
+            {!recommendationsLoading &&
+              !recommendationsError &&
+              recommendedMangas.length === 0 && (
+                <p>{t("noRecommendations")}</p>
+              )}
+            <Carousel
+              label={t("recommendations")}
+              heading={t("recommendations")}
+              previousLabel={t("carouselPrevious")}
+              nextLabel={t("carouselNext")}
+            >
+              {recommendedMangas.map(renderPoster)}
+            </Carousel>
+          </section>
+        </>
+      ) : (
+        <>
+          <div className="media-catalog__layout [display:grid] [grid-template-columns:minmax(0,_1fr)_minmax(15rem,_18rem)] [align-items:start] [gap:1.25rem] max-[1050px]:[grid-template-columns:minmax(0,_1fr)_minmax(13rem,_15rem)] max-[760px]:[grid-template-columns:minmax(0,_1fr)]">
+            <section
+              className="media-catalog__results [min-width:0]"
+              id="catalog-results"
+              aria-label={t("catalogResults")}
+            >
+              <div className="media-catalog__toolbar [background:var(--app-surface)] [color:var(--app-text)] [display:grid] [flex-wrap:wrap] [align-items:center] [gap:0.65rem] [margin:0_0_0.85rem] [&_button]:[border-color:color-mix(in_srgb,_var(--app-primary)_28%,_transparent)] [&_button]:[border-radius:0.75rem] [&_button]:[padding:0.65rem_0.95rem] [&_button]:[background:color-mix(in_srgb,_var(--app-primary)_10%,_var(--app-surface))] [&_button]:[font-weight:650] [&_button]:[transition:background-color_160ms_ease,_transform_160ms_ease] [&_button:hover]:[background:color-mix(in_srgb,_var(--app-primary)_22%,_var(--app-surface))] [&_button:hover]:[transform:translateY(-1px)] [grid-template-columns:minmax(10rem,_1.4fr)_repeat(4,_minmax(7rem,_1fr))] [&_>_button]:[min-height:2.8rem] max-[1050px]:[grid-template-columns:repeat(4,_minmax(0,_1fr))] max-[760px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))] max-[760px]:[&_>_button]:[grid-column:1_/_-1] [border-radius:5px]">
+                <label className="media-catalog__search [.media-catalog__toolbar.adult-catalog__toolbar_&]:[width:100%] [&_input]:[width:100%] [&_input]:[min-height:2.5rem] [&_input]:[border:1px_solid_color-mix(in_srgb,_var(--app-muted)_24%,_transparent)] [&_input]:[border-radius:0.75rem] [&_input]:[padding:0.5rem_0.7rem] [&_input]:[background:var(--app-background)] [&_input]:[color:var(--app-text)] [.media-catalog__toolbar_&]:[width:min(100%,_22rem)] [&_input::placeholder]:[color:var(--app-muted)] max-[1050px]:[.media-catalog__toolbar_&]:[grid-column:1_/_-1] max-[760px]:[.media-catalog__toolbar.adult-catalog__toolbar_&]:[grid-column:1_/_-1] max-[760px]:[grid-column:1_/_-1]">
+                  <span className="sr-only">{t("catalogSearchLabel")}</span>
+                  <input
+                    type="search"
+                    placeholder={t("catalogSearchPlaceholder")}
+                    value={searchQuery}
+                    onChange={(event) => {
+                      setSearchQuery(event.target.value);
+                      setPage(1);
+                    }}
+                  />
+                </label>
+                <label className="media-catalog__sort [&_select]:[max-width:11rem] [&_select]:[width:100%] [&_select]:[min-height:2.5rem] [&_select]:[border:1px_solid_color-mix(in_srgb,_var(--app-muted)_24%,_transparent)] [&_select]:[border-radius:0.75rem] [&_select]:[padding:0.5rem_0.7rem] [&_select]:[background:var(--app-background)] [&_select]:[color:var(--app-text)] max-[760px]:[.media-catalog__toolbar.adult-catalog__toolbar_&]:[grid-column:1_/_-1] max-[760px]:[grid-column:auto]">
+                  <span className="sr-only">{t("sortCatalog")}</span>
+                  <select value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
+                    <option value="popular">{t("sortPopular")}</option>
+                    <option value="rating">{t("sortRating")}</option>
+                    <option value="title">{t("sortTitle")}</option>
+                  </select>
+                </label>
+                <label className="media-catalog__quick-filter [&_select]:[max-width:11rem] [.media-catalog__toolbar_&]:[min-width:0] [.media-catalog__toolbar_&_select]:[width:100%] [.media-catalog__toolbar_&_select]:[max-width:none] [.media-catalog__toolbar_&_select]:[min-height:2.5rem]">
+                  <span className="sr-only">{t("status")}</span>
+                  <select
+                    value={selectedStatus}
+                    onChange={(event) => {
+                      setSelectedStatus(event.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">{t("allStatuses")}</option>
+                    <option value="ongoing">{t("statusOngoing")}</option>
+                    <option value="completed">{t("statusCompleted")}</option>
+                  </select>
+                </label>
+                <label className="media-catalog__quick-filter [&_select]:[max-width:11rem] [.media-catalog__toolbar_&]:[min-width:0] [.media-catalog__toolbar_&_select]:[width:100%] [.media-catalog__toolbar_&_select]:[max-width:none] [.media-catalog__toolbar_&_select]:[min-height:2.5rem]">
+                  <span className="sr-only">{t("minimumScore")}</span>
+                  <select
+                    value={minimumScore}
+                    onChange={(event) => {
+                      setMinimumScore(event.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">{t("anyScore")}</option>
+                    <option value="7">7+</option>
+                    <option value="8">8+</option>
+                    <option value="9">9+</option>
+                  </select>
+                </label>
+                <label className="media-catalog__quick-filter [&_select]:[max-width:11rem] [.media-catalog__toolbar_&]:[min-width:0] [.media-catalog__toolbar_&_select]:[width:100%] [.media-catalog__toolbar_&_select]:[max-width:none] [.media-catalog__toolbar_&_select]:[min-height:2.5rem]">
+                  <span className="sr-only">{t("language")}</span>
+                  <select
+                    value={selectedLanguage}
+                    disabled={availableLanguages.length === 0}
+                    onChange={(event) => {
+                      setSelectedLanguage(event.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">{t("allLanguages")}</option>
+                    {availableLanguages.map((code) => {
+                      let label = code.toUpperCase();
+                      try {
+                        label =
+                          new Intl.DisplayNames([language], { type: "language" })
+                            .of(code) ?? label;
+                      } catch {
+                        label = code.toUpperCase();
+                      }
+                      return (
+                        <option key={code} value={code}>
+                          {label}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              </div>
+
+              <div className={"media-catalog__filters [background:color-mix(in_srgb,_var(--app-surface)_76%,_transparent)] [color:var(--app-text)] [display:grid] [flex-wrap:wrap] [align-items:start] [gap:0.65rem] [margin:0] [&_label]:[display:grid] [&_label]:[flex-wrap:wrap] [&_label]:[align-items:center] [&_label]:[gap:0.45rem] [border:1px_solid_color-mix(in_srgb,_var(--app-muted)_16%,_transparent)] [border-radius:5px] [padding:1rem] [&_label]:[color:var(--app-muted)] [&_label]:[font-size:0.88rem] [&_label]:[font-weight:600] [&_select]:[border-color:color-mix(in_srgb,_var(--app-muted)_24%,_transparent)] [&_select]:[border-radius:0.7rem] [&_select]:[padding:0.65rem_0.8rem] [&_select]:[background:var(--app-background)] [grid-template-columns:minmax(0,_1fr)_auto] [&_select]:[min-width:8rem] [&_[role=\"alert\"}]]:[grid-column:1_/_-1] max-[760px]:[grid-template-columns:minmax(0,_1fr)] max-[760px]:[&_[role=\"alert\"]]:[grid-column:1] max-[520px]:[&_label]:[flex:1_1_8rem] max-[520px]:[&_label_select]:[width:100%]"}>
+                <fieldset className="media-catalog__multi-filter [flex:1_1_100%] [min-width:0] [margin:0] [border:0] [padding:0] [&_legend]:[margin-bottom:0.45rem] [&_legend]:[color:var(--app-muted)] [&_legend]:[font-size:0.88rem] [&_legend]:[font-weight:650] [.media-catalog__filters_&]:[grid-column:1] [.media-catalog__filters_&]:[min-width:0] max-[760px]:[.media-catalog__filters_&]:[grid-column:1]">
+                  <legend>{t("filterByGenre")}</legend>
+                  <div className="media-catalog__multi-filter-options [display:grid] [max-height:13rem] [flex-wrap:wrap] [gap:0.4rem] [overflow-y:auto] [padding:0.1rem_0.25rem_0.1rem_0.1rem] [grid-template-columns:repeat(auto-fill,_minmax(8.5rem,_1fr))] [align-content:start]">
+                    {genreFilterOptions.map((option) => {
+                      const isSelected = selectedGenreKeys.includes(option.id);
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          className={`media-catalog__multi-filter-option${isSelected ? " is-active [.media-catalog__multi-filter-option&]:[border-color:color-mix(in_srgb,_var(--app-primary)_52%,_transparent)] [.media-catalog__multi-filter-option&]:[background:color-mix(in_srgb,_var(--app-primary)_16%,_var(--app-surface))] [.media-catalog__multi-filter-option&]:[color:var(--app-primary)] [.media-catalog__genre-list_button&]:[border-color:color-mix(in_srgb,_var(--app-primary)_24%,_transparent)] [.media-catalog__genre-list_button&]:[background:color-mix(in_srgb,_var(--app-primary)_11%,_transparent)] [.media-catalog__genre-list_button&]:[color:var(--app-primary)]" : ""}`}
+                          aria-pressed={isSelected}
+                          onClick={() => toggleGenreFilter(option.id)}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+                {hasActiveFilters && (
+                  <button
+                    className="media-catalog__clear [grid-column:2] [justify-self:end] [color:var(--app-secondary)] max-[760px]:[.media-catalog__filters_&]:[grid-column:1]"
+                    type="button"
+                    onClick={() => {
+                      setSelectedGenreKeys([]);
+                      setSelectedLanguage("");
+                      setSearchQuery("");
+                      setSelectedStatus("");
+                      setMinimumScore("");
+                      setPage(1);
+                    }}
+                  >
+                    {t("clearFilters")}
+                  </button>
+                )}
+                {tagsError && (
+                  <p role="alert">
+                    {t("genreFilterLoadError", { detail: tagsError })}
+                  </p>
+                )}
+              </div>
+
+              <div className="media-catalog__results-heading [display:flex] [align-items:center] [justify-content:space-between] [gap:1rem] [margin:1.5rem_0_0.9rem] [&_h2]:[margin:0] [&_h2]:[font-size:1.15rem] [&_h2]:[letter-spacing:-0.02em] [&_p]:[margin:0.35rem_0_0] [&_p]:[color:var(--app-muted)] [&_p]:[font-size:0.84rem]">
+                <div>
+                  <h2>{t("catalogResults")}</h2>
+                  <p>{t("catalogPageCount", { count: filteredCatalogMangas.length })}</p>
+                </div>
+                {selectedGenreLabels.length > 0 && (
+                  <span className="media-catalog__active-filter [border:1px_solid_color-mix(in_srgb,_var(--app-primary)_32%,_transparent)] [border-radius:999px] [padding:0.35rem_0.7rem] [background:color-mix(in_srgb,_var(--app-primary)_12%,_transparent)] [color:var(--app-primary)] [font-size:0.8rem]">
+                    {selectedGenreLabels.join(" · ")}
+                  </span>
+                )}
+              </div>
+              {catalogLoading && <MediaGridSkeleton count={12} />}
+              {catalogError && (
+                <p role="status">{t("catalogUnavailable")}</p>
+              )}
+              {!catalogLoading &&
+                !catalogError &&
+                filteredCatalogMangas.length === 0 && (
+                  <p className="media-catalog__empty [border:1px_dashed_color-mix(in_srgb,_var(--app-muted)_30%,_transparent)] [border-radius:1rem] [padding:2rem_1rem] [color:var(--app-muted)] [text-align:center]">{t("noCatalogResults")}</p>
+                )}
+              <div className="media-grid [display:grid] [grid-template-columns:repeat(3,_minmax(0,_1fr))] [gap:1rem] max-[1000px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))] max-[520px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))]">
+                {filteredCatalogMangas.map((manga) => (
+                  <MangaCard
+                    key={manga._id}
+                    manga={manga}
+                    category={category}
+                    language={language}
+                    compact
+                    showChapters
+                    onLanguagesAvailable={reportAvailableLanguages}
+                  />
+                ))}
+              </div>
+              {!linkedSearchQuery && pageNumbers.length > 0 && (
+                <nav
+                  className={"media-catalog__pagination [background:var(--app-surface)] [color:var(--app-text)] [display:flex] [flex-wrap:wrap] [align-items:center] [gap:0.65rem] [justify-content:center] [margin-top:1.5rem] [&_button[aria-current=\"page\"}]]:[font-weight:700] [&_button[aria-current=\"page\"]]:[outline:2px_solid_currentColor] [&_button]:[border-color:color-mix(in_srgb,_var(--app-primary)_28%,_transparent)] [&_button]:[border-radius:0.75rem] [&_button]:[padding:0.65rem_0.95rem] [&_button]:[background:color-mix(in_srgb,_var(--app-primary)_10%,_var(--app-surface))] [&_button]:[font-weight:650] [&_button]:[transition:background-color_160ms_ease,_transform_160ms_ease] [&_button:not(:disabled):hover]:[background:color-mix(in_srgb,_var(--app-primary)_22%,_var(--app-surface))] [&_button:not(:disabled):hover]:[transform:translateY(-1px)] [border-radius:5px]"}
+                  aria-label={t("catalogPagination")}
+                >
+                  <button
+                    type="button"
+                    disabled={page <= 1 || catalogLoading}
+                    onClick={() => {
+                      setSelectedLanguage("");
+                      setPage((current) => current - 1);
+                      document.getElementById("catalog-results")?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "start",
+                      });
+                    }}
+                  >
+                    {t("previousPage")}
+                  </button>
+                  {pageNumbers.map((pageNumber) => (
+                    <button
+                      key={pageNumber}
+                      type="button"
+                      aria-current={pageNumber === page ? "page" : undefined}
+                      disabled={catalogLoading}
+                      onClick={() => {
+                        setSelectedLanguage("");
+                        setPage(pageNumber);
+                        document.getElementById("catalog-results")?.scrollIntoView({
+                          behavior: "smooth",
+                          block: "start",
+                        });
+                      }}
+                    >
+                      {pageNumber}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={page >= (catalogPage?.totalPages ?? page) || catalogLoading}
+                    onClick={() => {
+                      setSelectedLanguage("");
+                      setPage((current) => current + 1);
+                      document.getElementById("catalog-results")?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "start",
+                      });
+                    }}
+                  >
+                    {t("nextPage")}
+                  </button>
+                </nav>
+              )}
+            </section>
+
+            <aside className="media-catalog__sidebar [position:sticky] [top:6.5rem] [display:grid] [gap:1rem] max-[760px]:[position:static] max-[760px]:[grid-template-columns:minmax(0,_1fr)] max-[520px]:[grid-template-columns:minmax(0,_1fr)]">
+              <section className="media-catalog__panel [overflow:hidden] [border:1px_solid_color-mix(in_srgb,_var(--app-muted)_17%,_transparent)] [border-radius:5px] [padding:1rem] [background:radial-gradient(ellipse_at_100%_0%,_color-mix(in_srgb,_var(--app-primary)_12%,_transparent),_transparent_13rem),_color-mix(in_srgb,_var(--app-surface)_92%,_transparent)] [box-shadow:0_0.8rem_2rem_rgba(0,_0,_0,_0.13)]">
+                <div className="media-catalog__panel-heading [display:flex] [align-items:flex-start] [justify-content:space-between] [gap:0.75rem] [margin-bottom:0.8rem] [&_h2]:[margin:0] [&_h2]:[font-size:1rem] [&_p]:[margin:0.35rem_0_0] [&_p]:[color:var(--app-muted)] [&_p]:[font-size:0.75rem] [&_p]:[line-height:1.45] [&_>_span]:[color:var(--app-primary)]">
+                  <div>
+                    <h2>{t("catalogCategories")}</h2>
+                    <p>{t("genreCountsPage")}</p>
+                  </div>
+                  <span aria-hidden="true">✦</span>
+                </div>
+                <div className="media-catalog__genre-list [display:grid] [gap:0.3rem] [&_button]:[display:flex] [&_button]:[min-width:0] [&_button]:[align-items:center] [&_button]:[justify-content:space-between] [&_button]:[gap:0.7rem] [&_button]:[border:1px_solid_transparent] [&_button]:[border-radius:0.7rem] [&_button]:[padding:0.55rem_0.65rem] [&_button]:[background:transparent] [&_button]:[color:var(--app-muted)] [&_button]:[font-size:0.85rem] [&_button]:[text-align:left] [&_button]:[transition:background-color_160ms_ease,_border-color_160ms_ease,_color_160ms_ease] [&_button:not(:disabled)]:[cursor:pointer] [&_button:not(:disabled):hover]:[border-color:color-mix(in_srgb,_var(--app-primary)_24%,_transparent)] [&_button:not(:disabled):hover]:[background:color-mix(in_srgb,_var(--app-primary)_11%,_transparent)] [&_button:not(:disabled):hover]:[color:var(--app-primary)] [&_button:disabled]:[cursor:not-allowed] [&_button:disabled]:[opacity:0.42]">
+                  {featuredGenreTags.map((genre) => (
+                    <button
+                      key={genre.id}
+                      type="button"
+                      className={selectedGenreKeys.includes(genre.id) ? "is-active [.media-catalog__multi-filter-option&]:[border-color:color-mix(in_srgb,_var(--app-primary)_52%,_transparent)] [.media-catalog__multi-filter-option&]:[background:color-mix(in_srgb,_var(--app-primary)_16%,_var(--app-surface))] [.media-catalog__multi-filter-option&]:[color:var(--app-primary)] [.media-catalog__genre-list_button&]:[border-color:color-mix(in_srgb,_var(--app-primary)_24%,_transparent)] [.media-catalog__genre-list_button&]:[background:color-mix(in_srgb,_var(--app-primary)_11%,_transparent)] [.media-catalog__genre-list_button&]:[color:var(--app-primary)]" : ""}
+                      aria-pressed={selectedGenreKeys.includes(genre.id)}
+                      onClick={() => toggleGenreFilter(genre.id)}
+                    >
+                      <span>{t(genre.key)}</span>
+                      <span className="media-catalog__genre-count [min-width:1.6rem] [border-radius:999px] [padding:0.12rem_0.38rem] [background:color-mix(in_srgb,_var(--app-muted)_13%,_transparent)] [color:inherit] [font-size:0.72rem] [text-align:center]">{genre.count}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+            </aside>
+          </div>
+        </>
       )}
-      <hr className="my-6" />
-      <h2 className="text-xl font-bold text-[var(--app-primary)] mb-4">{t("catalog")}</h2>
-      <Seo
-        title={t(`seoSections.${category}.title`)}
-        description={t(`seoSections.${category}.description`)}
-        pageType="CollectionPage"
-        noIndex={Boolean(linkedSearchQuery)}
-      />
-      <p className="mb-6 max-w-3xl text-sm leading-6 text-[var(--app-muted)]">
-        {t(`seoSections.${category}.intro`)}
-      </p>
-
-      <section className="mt-3 w-full min-w-0 border-t border-white/10 pt-2 text-left [&_h4]:mb-2 [&_h4]:text-left [&_h4]:font-semibold [.series-recent-grid_&]:mt-0 [.series-recent-grid_&]:border-t-0 [.series-recent-grid_&]:pt-0 [.media-grid--recent_&]:mt-2 [.media-grid--recent_&]:border-t-0 [.media-grid--recent_&]:pt-0">
-        <h2 className="text-xl font-black tracking-tight">{t("popularContent", { category: t(category) })}</h2>
-        {popularLoading && <MediaGridSkeleton count={8} />}
-        {popularError && (
-          <p role="status">{t("catalogUnavailable")}</p>
-        )}
-        {!popularLoading && !popularError && popularMangas.length === 0 && (
-          <p>{t("noPopularContent")}</p>
-        )}
-        <Carousel
-          label={t("popularContent", { category: t(category) })}
-          heading={t("popularContent", { category: t(category) })}
-          previousLabel={t("carouselPrevious")}
-          nextLabel={t("carouselNext")}
-          wide
-        >
-          {popularMangas.map(renderMangaWithChapters)}
-        </Carousel>
-      </section>
-
-      <section className={"media-catalog__section rounded-3xl border border-white/10 bg-[var(--app-surface)]/65 p-5 shadow-xl shadow-black/10 max-[600px]:rounded-2xl max-[600px]:p-3 [margin:1.4rem_0] [&_>_h2]:[margin:0_0_0.7rem] [&_>_h2]:[font-size:clamp(1rem,_1.5vw,_1.15rem)] [&_>_h2]:[font-weight:750] [&_>_h2]:[letter-spacing:-0.025em] [&_>_h2]:[display:flex] [&_>_h2]:[align-items:center] [&_>_h2]:[gap:0.7rem] [&_>_h2]:[margin-bottom:0.7rem] [&_>_h2::before]:[width:0.22rem] [&_>_h2::before]:[height:1.25rem] [&_>_h2::before]:[border-radius:999px] [&_>_h2::before]:[background:linear-gradient(var(--app-primary),_var(--app-secondary))] [&_>_h2::before]:[content:\"\"}] [border-radius:5px]"}>
-        <h2 className="mb-5 text-2xl font-black tracking-tight">{t("latestContent", { category: t(category) })}</h2>
-        {latestLoading && <MediaGridSkeleton count={8} />}
-        {latestError && (
-          <p role="status">{t("catalogUnavailable")}</p>
-        )}
-        {!latestLoading && !latestError && recentMangas.length === 0 && (
-          <p>{t("noCatalogResults")}</p>
-        )}
-        <div className="media-grid media-grid--recent [display:grid] [grid-template-columns:repeat(3,_minmax(0,_1fr))] [gap:1rem] max-[1000px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))] max-[520px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))] [grid-template-columns:repeat(3,_minmax(0,_1fr))] [gap:1rem] max-[760px]:[grid-template-columns:minmax(0,_1fr)] max-[520px]:[gap:0.75rem] max-[520px]:[grid-template-columns:repeat(3,_minmax(0,_1fr))] [gap:1rem] max-[760px]:[gap:0.75rem]">
-          {recentMangas.map(renderMangaWithChapters)}
-        </div>
-        <ViewAllButton
-          onClick={() => {
-            setPage(1);
-            setSelectedGenreKeys([]);
-            setSelectedLanguage("");
-            setSearchQuery("");
-            setSelectedStatus("");
-            setMinimumScore("");
-            setCatalogCategory(category);
-          }}
-        >
-          {t("viewAll")}
-        </ViewAllButton>
-      </section>
-
-      <section className={"media-catalog__section rounded-3xl border border-white/10 bg-[var(--app-surface)]/65 p-5 shadow-xl shadow-black/10 max-[600px]:rounded-2xl max-[600px]:p-3 [margin:1.4rem_0] [&_>_h2]:[margin:0_0_0.7rem] [&_>_h2]:[font-size:clamp(1rem,_1.5vw,_1.15rem)] [&_>_h2]:[font-weight:750] [&_>_h2]:[letter-spacing:-0.025em] [&_>_h2]:[display:flex] [&_>_h2]:[align-items:center] [&_>_h2]:[gap:0.7rem] [&_>_h2]:[margin-bottom:0.7rem] [&_>_h2::before]:[width:0.22rem] [&_>_h2::before]:[height:1.25rem] [&_>_h2::before]:[border-radius:999px] [&_>_h2::before]:[background:linear-gradient(var(--app-primary),_var(--app-secondary))] [&_>_h2::before]:[content:\"\"}] [border-radius:5px]"}>
-        <h2 className="mb-5 text-2xl font-black tracking-tight">{t("recommendations")}</h2>
-        {recommendationsLoading && <MediaGridSkeleton count={8} />}
-        {recommendationsError && (
-          <p role="status">{t("catalogUnavailable")}</p>
-        )}
-        {!recommendationsLoading &&
-          !recommendationsError &&
-          recommendedMangas.length === 0 && (
-            <p>{t("noRecommendations")}</p>
-          )}
-        <Carousel
-          label={t("recommendations")}
-          heading={t("recommendations")}
-          previousLabel={t("carouselPrevious")}
-          nextLabel={t("carouselNext")}
-        >
-          {recommendedMangas.map(renderMangaWithChapters)}
-        </Carousel>
-      </section>
     </main>
   );
 }

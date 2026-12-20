@@ -462,6 +462,15 @@ export async function getChapters(
       }
     }
 
+    // Last resort: animelok is the only episode server currently
+    // returning real data.
+    try {
+      const animelok = await getAnimelokEpisodes(id);
+      if (hasPlayableEpisodes([animelok])) return [animelok];
+    } catch {
+      // ignored - no playable episodes from any provider
+    }
+
     // All providers failed, return empty array instead of throwing
     return [];
   }, 5 * 60 * 1000);
@@ -529,10 +538,6 @@ export async function getEpisodePreview(
     // Return empty array instead of throwing - let the UI handle it gracefully
     return [];
   }, 5 * 60 * 1000);
-}
-
-function describeRequestFailure(cause: unknown) {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 function trimLatestEpisodes(

@@ -12,6 +12,8 @@ import type {
   SeriesRecommendation,
 } from "../interfaces/Series.interface";
 
+let episodeRequestId = 0;
+
 interface SeriesStoreState {
   seriesList: Series[];
   selectedSeries: SeriesDetail | null;
@@ -102,6 +104,7 @@ export const useSeriesStore = create<SeriesStoreState>((set) => ({
 
 
   getChapters: async (id) => {
+    const requestId = ++episodeRequestId;
     set({
       episodeProviders: [],
       episodesLoading: true,
@@ -109,8 +112,10 @@ export const useSeriesStore = create<SeriesStoreState>((set) => ({
     });
     try {
       const providers = await fetchSeriesChapters(id);
+      if (requestId !== episodeRequestId) return;
       set({ episodeProviders: providers, episodesLoading: false });
     } catch (error) {
+      if (requestId !== episodeRequestId) return;
       set({
         episodesError:
           error instanceof Error ? error.message : "Error desconocido",

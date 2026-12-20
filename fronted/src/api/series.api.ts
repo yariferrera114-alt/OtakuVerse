@@ -341,41 +341,30 @@ export async function getChapters(
 export async function getEpisodePreview(
   id: number | string,
 ): Promise<SeriesEpisodeProvider[]> {
+  let previewFailure: unknown;
+  let previewReturned = false;
+
   try {
     const response = await request<SeriesEpisodesResponse>(
       `/anime/anivexa/episodes/preview/${encodeURIComponent(id)}`,
     );
+    previewReturned = true;
     const preview = trimLatestEpisodes(normalizeEpisodeProviders(response));
     if (preview.length > 0) return preview;
-    throw new Error("The preview endpoint returned no playable episodes.");
   } catch (previewCause) {
-    const providerErrors: unknown[] = [];
-    for (const providerName of ["animegg", "reanime"] as const) {
-      try {
-        const providers = await getChapters(id, providerName);
-        const preview = trimLatestEpisodes(providers);
-        if (preview.length > 0) return preview;
-        providerErrors.push(
-          new Error(`${providerName} returned no playable episodes.`),
-        );
-      } catch (cause) {
-        providerErrors.push(cause);
-      }
-    }
+    previewFailure = previewCause;
+  }
 
-    try {
-      const providers = await getChapters(id);
-      const preview = trimLatestEpisodes(providers);
-      if (preview.length > 0) return preview;
-      throw new Error("No providers returned playable episodes.", {
-        cause: previewCause,
-      });
-    } catch (fallbackCause) {
-      throw new Error(
-        `Episode preview failed (${describeRequestFailure(previewCause)}); provider fallback failed (${providerErrors.map(describeRequestFailure).join("; ")}); full fallback failed (${describeRequestFailure(fallbackCause)}).`,
-        { cause: fallbackCause },
-      );
-    }
+  try {
+    return trimLatestEpisodes(await getChapters(id));
+  } catch (fallbackCause) {
+    const previewStatus = previewReturned
+      ? "The preview returned no playable episodes"
+      : `Episode preview failed (${describeRequestFailure(previewFailure)})`;
+    throw new Error(
+      `${previewStatus}; full episode fallback failed (${describeRequestFailure(fallbackCause)}).`,
+      { cause: fallbackCause },
+    );
   }
 }
 

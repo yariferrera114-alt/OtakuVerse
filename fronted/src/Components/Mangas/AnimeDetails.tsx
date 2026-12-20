@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "../../navigation";
 import { getEpisodePreview } from "../../api/series.api";
@@ -20,6 +20,7 @@ import Seo from "../Commun/Seo";
 
 const audioTypes: SeriesEpisodeAudio[] = ["sub", "dub", "raw"];
 const episodesPerPage = 24;
+const noEpisodeProviders: SeriesEpisodeProvider[] = [];
 
 interface EpisodeChoice {
   number: number;
@@ -60,6 +61,46 @@ function AnimeDetails() {
   const loading = useSeriesStore((state) => state.loading);
   const error = useSeriesStore((state) => state.error);
   const language = i18n.resolvedLanguage ?? "en";
+  const matchingPreview =
+    episodePreview && episodePreview.seriesId === id
+      ? episodePreview.providers
+      : noEpisodeProviders;
+  const hasFullEpisodeData = fullEpisodeProviders.some((provider) =>
+    audioTypes.some((audio) => (provider.episodes?.[audio]?.length ?? 0) > 0),
+  );
+  const episodeProviders = hasFullEpisodeData
+    ? fullEpisodeProviders
+    : matchingPreview;
+  const episodeChoices = useMemo(() => {
+    const availableProviders = episodeProviders.filter((provider) =>
+      audioTypes.some((audio) => (provider.episodes?.[audio]?.length ?? 0) > 0),
+    );
+    const choicesById = new Map<number, EpisodeChoice>();
+    for (const provider of availableProviders) {
+      for (const audio of audioTypes) {
+        for (const episode of provider.episodes?.[audio] ?? []) {
+          const choice = choicesById.get(episode.number) ?? {
+            number: episode.number,
+            candidates: [],
+          };
+          if (
+            !choice.candidates.some(
+              (candidate) =>
+                candidate.provider === provider.name &&
+                candidate.episode.audio === episode.audio,
+            )
+          ) {
+            choice.candidates.push({ provider: provider.name, episode });
+          }
+          choicesById.set(episode.number, choice);
+        }
+      }
+    }
+    return [...choicesById.values()].sort(
+      (first, second) => second.number - first.number,
+    );
+  }, [episodeProviders]);
+
   function updateEpisodePage(update: (current: number) => number) {
     setEpisodePagination((current) => ({
       seriesId: id ?? null,
@@ -159,43 +200,6 @@ function AnimeDetails() {
       : "",
   ].filter(Boolean);
   const seoDescription = description || seoFacts.join(" · ");
-  const hasFullEpisodeData = fullEpisodeProviders.some((provider) =>
-    audioTypes.some((audio) => (provider.episodes?.[audio]?.length ?? 0) > 0),
-  );
-  const matchingPreview =
-    episodePreview && episodePreview.seriesId === id
-      ? episodePreview.providers
-      : [];
-  const episodeProviders = hasFullEpisodeData
-    ? fullEpisodeProviders
-    : matchingPreview;
-  const availableProviders = episodeProviders.filter((provider) =>
-    audioTypes.some((audio) => (provider.episodes?.[audio]?.length ?? 0) > 0),
-  );
-  const episodeChoicesById = new Map<number, EpisodeChoice>();
-  for (const provider of availableProviders) {
-    for (const audio of audioTypes) {
-      for (const episode of provider.episodes?.[audio] ?? []) {
-        const choice = episodeChoicesById.get(episode.number) ?? {
-          number: episode.number,
-          candidates: [],
-        };
-        if (
-          !choice.candidates.some(
-            (candidate) =>
-              candidate.provider === provider.name &&
-              candidate.episode.audio === episode.audio,
-          )
-        ) {
-          choice.candidates.push({ provider: provider.name, episode });
-        }
-        episodeChoicesById.set(episode.number, choice);
-      }
-    }
-  }
-  const episodeChoices = [...episodeChoicesById.values()].sort(
-    (first, second) => second.number - first.number,
-  );
   const episodePageCount = Math.ceil(episodeChoices.length / episodesPerPage);
   const visibleEpisodeChoices = episodeChoices.slice(
     (episodePage - 1) * episodesPerPage,

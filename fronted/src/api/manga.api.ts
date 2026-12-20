@@ -416,6 +416,7 @@ export async function getLatestMangas(
       const params = new URLSearchParams({
         page: String(currentPage),
         limit: "100",
+        ...(type ? { type } : {}),
       });
       const result = await request<MangaList>(
         `/manga/mangaball/${endpoint}?${params}`,
@@ -513,6 +514,9 @@ export async function getMangaDetails(
   limit = 30,
   allowFallback = true,
 ): Promise<MangaDetail> {
+  if (/^allmanga-(.+)$/.test(slug)) {
+    return getAllMangaDetail(slug, page, limit);
+  }
   const params = new URLSearchParams({
     lang: language,
     page: String(page),

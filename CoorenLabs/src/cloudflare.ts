@@ -5,6 +5,15 @@ type CloudflareContext = {
   passThroughOnException(): void;
 };
 
+const RENDER_FALLBACK = "https://otakuverse-8jej.onrender.com";
+
+function shouldUseRenderFallback(pathname: string) {
+  return (
+    pathname.startsWith("/meta/anilist/") ||
+    pathname.startsWith("/anime/miruro/")
+  );
+}
+
 export default {
   async fetch(
     request: Request,
@@ -26,6 +35,18 @@ export default {
     });
 
     const { default: app } = await import("./app");
-    return app.fetch(request);
+    const response = await app.fetch(request);
+    const { pathname, search } = new URL(request.url);
+    if (
+      shouldUseRenderFallback(pathname) &&
+      (response.status === 403 || response.status >= 500)
+    ) {
+      const fallback = await fetch(`${RENDER_FALLBACK}${pathname}${search}`, {
+        headers: request.headers,
+        redirect: "follow",
+      });
+      if (fallback.ok) return fallback;
+    }
+    return response;
   },
 };

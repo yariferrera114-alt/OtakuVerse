@@ -98,6 +98,7 @@ function clean(text?: string | null) {
 
 function cover(thumbnail?: string | null) {
   if (!thumbnail) return null;
+  if (/^https:\/\/s4\.anilist\.co\//.test(thumbnail)) return thumbnail;
   const url = /^https?:\/\//.test(thumbnail)
     ? thumbnail
     : `${CDN}/${thumbnail.replace(/^\/+/, "")}?w=250`;

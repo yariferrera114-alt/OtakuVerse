@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import { Cache } from "../../../core/cache";
 import { num, required, respond } from "../shared";
+import { allmanga } from "../allmanga/allmanga";
 import { mangaball, type SearchOptions } from "./mangaball";
 
 type Query = Record<string, string | undefined>;
@@ -13,6 +14,72 @@ const mangaType = (value?: string) =>
   value && ["manga", "manhwa", "manhua", "comics"].includes(value)
     ? value
     : undefined;
+
+const LANGUAGE_CODES: Record<string, string> = {
+  manga: "ja",
+  manhwa: "ko",
+  manhua: "zh",
+  comics: "en",
+};
+
+function fallbackManga(card: any, type?: string) {
+  const id = `allmanga-${card.id}`;
+  return {
+    _id: id,
+    slug: id,
+    title: card.englishTitle || card.title,
+    thumbnail: card.cover,
+    originalLanguage: type ? LANGUAGE_CODES[type] : undefined,
+    title_alter: [card.title, card.nativeTitle].filter(
+      (title: string | undefined, index: number, titles: (string | undefined)[]) =>
+        Boolean(title && title !== card.englishTitle && titles.indexOf(title) === index),
+    ),
+    is18plus: false,
+  };
+}
+
+async function fallbackFeed(query: Query, type?: string) {
+  const currentPage = page(query);
+  const currentLimit = limit(query, 24);
+  const result = await allmanga.parseSearch("", currentPage);
+  const mangas = result.results.map((card) => fallbackManga(card, type));
+  return {
+    data: mangas,
+    pagination: {
+      page: currentPage,
+      limit: currentLimit,
+      total: result.total,
+      total_pages: Math.max(1, Math.ceil(result.total / 26)),
+    },
+  };
+}
+
+async function fallbackTags() {
+  const result = await allmanga.parseTags(1);
+  const data: Record<string, { id_tags: string; name: string; tag: string; group: string }[]> =
+    {};
+  for (const tag of result.tags) {
+    const group = tag.type || "genre";
+    (data[group] ??= []).push({
+      id_tags: tag.slug,
+      name: tag.name,
+      tag: tag.name,
+      group,
+    });
+  }
+  return { data };
+}
+
+async function withFallback(
+  load: () => Promise<unknown>,
+  fallback: () => Promise<unknown>,
+) {
+  try {
+    return await load();
+  } catch {
+    return fallback();
+  }
+}
 
 const FEEDS: [path: string, summary: string, load: (query: Query) => Promise<unknown>][] = [
   [
@@ -170,11 +237,18 @@ for (const [path, summary, load] of FEEDS) {
             left.localeCompare(right),
           ),
         );
-        return Cache.remember(
-          `mangaball:feed:${path}:${queryKey}`,
-          FEED_CACHE_TTL,
-          () => load(query),
-        ).then(({ data }) => data);
+        return withFallback(
+          () =>
+            Cache.remember(
+              `mangaball:feed:${path}:${queryKey}`,
+              FEED_CACHE_TTL,
+              () => load(query),
+            ).then(({ data }) => data),
+          () =>
+            path === "/tags"
+              ? fallbackTags()
+              : fallbackFeed(query, mangaType(query.type)),
+        );
       }),
     doc(summary),
   );
@@ -192,16 +266,20 @@ for (const [path, summary, options] of BROWSE) {
           currentPage,
           currentLimit,
         ]);
-        return Cache.remember(
-          `mangaball:browse:${path}:${queryKey}`,
-          FEED_CACHE_TTL,
+        return withFallback(
           () =>
-            mangaball.search({
-              ...options,
-              page: currentPage,
-              limit: currentLimit,
-            }),
-        ).then(({ data }) => data);
+            Cache.remember(
+              `mangaball:browse:${path}:${queryKey}`,
+              FEED_CACHE_TTL,
+              () =>
+                mangaball.search({
+                  ...options,
+                  page: currentPage,
+                  limit: currentLimit,
+                }),
+            ).then(({ data }) => data),
+          () => fallbackFeed(query, options.type),
+        );
       }),
     doc(summary),
   );

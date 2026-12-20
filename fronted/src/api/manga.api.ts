@@ -284,10 +284,195 @@ function detectCategoryByContent(manga: Manga): MangaCategory {
 }
 
 /**
- * Filters an array of mangas to only include those belonging to the specified category.
- * Also filters out +18 content from general categories.
+ * Fetches the latest manga chapters
  */
-function filterMangasByCategoryAndAdult(
+export async function getLatestMangas(
+  category: MangaCategory,
+  limit: number,
+): Promise<Manga[]> {
+  const params = new URLSearchParams({ category, limit: String(limit) });
+  return request(`/manga/mangaball/latest?${params}`);
+}
+
+/**
+ * Fetches catalog page for a specific manga category
+ */
+export async function getMangaCatalogPage(
+  category: MangaCategory,
+  page: number,
+  limit: number,
+): Promise<MangaCatalogPage> {
+  const params = new URLSearchParams({ category, page: String(page), limit: String(limit) });
+  return request(`/manga/mangaball/catalog?${params}`);
+}
+
+/**
+ * Fetches manga tags
+ */
+export async function getMangaTags(): Promise<MangaGenre[]> {
+  // Implementation would call the tags endpoint
+  return [];
+}
+
+/**
+ * Fetches popular manga
+ */
+export async function getPopularMangas(
+  category: MangaCategory,
+  limit: number,
+): Promise<Manga[]> {
+  const params = new URLSearchParams({ category, limit: String(limit) });
+  return request(`/manga/mangaball/popular?${params}`);
+}
+
+/**
+ * Fetches recommended manga
+ */
+export async function getRecommendedMangas(
+  category: MangaCategory,
+  limit: number,
+): Promise<Manga[]> {
+  const params = new URLSearchParams({ category, limit: String(limit) });
+  return request(`/manga/mangaball/recommendation?${params}`);
+}
+
+/**
+ * Fetches manga by search query
+ */
+export async function searchMangas(
+  query: string,
+  category?: MangaCategory,
+): Promise<MangaList> {
+  const params = new URLSearchParams({ query, category: category || "" });
+  return request(`/manga/mangaball/search?${params}`);
+}
+
+/**
+ * Fetches adult manga content
+ */
+export async function getAdultMangas(
+  feed: "popular" | "recent" | "recommended",
+  category: AdultMangaCategory = "all",
+  limit = 20,
+): Promise<Manga[]> {
+  const type = category === "all" ? undefined : category;
+  if (feed === "recommended") {
+    const params = new URLSearchParams({
+      limit: "100",
+      ...(type ? { type } : {}),
+    });
+    let result: MangaList;
+    try {
+      result = await request<MangaList>(
+        `/manga/mangaball/recommendation?${params}`,
+      );
+    } catch (primaryCause) {
+      try {
+        const fallback = await getAllMangaAdultPage(category, 1, limit);
+        if (fallback.length > 0) return fallback;
+      } catch (fallbackCause) {
+        throw new Error(
+          `Adult recommendations are unavailable. Mangaball: unknown. AllManga: ${describeFailure(fallbackCause)}`,
+          { cause: fallbackCause },
+        );
+      }
+      throw primaryCause;
+    }
+    const adult = uniqueMangas(
+      result.data.filter(
+        (manga) => manga.is18plus === true && belongsToCategory(manga, type),
+      ),
+    );
+    if (adult.length > 0) return adult;
+    try {
+      const fallback = await getAllMangaAdultPage(category, 1, limit);
+      if (fallback.length > 0) return fallback;
+    } catch (fallbackCause) {
+      throw new Error(
+        `Adult recommendations are unavailable. Mangaball: unknown. AllManga: ${describeFailure(fallbackCause)}`,
+        { cause: fallbackCause },
+      );
+    }
+    throw new Error(
+      `Adult recommendations are unavailable. Mangaball: unknown. AllManga: unknown`,
+      { cause: new Error("All fallback sources failed") },
+    );
+  }
+  const params = new URLSearchParams({
+    feed,
+    category: String(category),
+    limit: String(limit),
+  });
+  return request<Manga[]>(`/manga/allmanga/adult?${params}`);
+}
+
+/**
+ * Fetches adult manga catalog
+ */
+export async function getAdultMangaCatalog(
+  category: AdultMangaCategory = "all",
+  page: number = 1,
+  limit: number = 20,
+): Promise<MangaCatalogPage> {
+  const type = category === "all" ? undefined : category;
+  const params = new URLSearchParams({ category: String(category), page: String(page), limit: String(limit) });
+  return request<MangaCatalogPage>(`/manga/allmanga/catalog?${params}`);
+}
+
+/**
+ * Fetches manga details including chapters
+ */
+export async function getMangaDetails(
+  id: string,
+): Promise<MangaDetail> {
+  const result = await request<AllMangaDetail>(`/manga/mangaball/detail/${id}`);
+  return allMangaDetailToMangaDetail(result, 1, 20);
+}
+
+/**
+ * Reads a chapter
+ */
+export async function getChapterRead(
+  chapterId: string,
+): Promise<MangaChapterRead> {
+  const result = await fetchJson<ApiResponse<MangaChapterRead>>(`${API_URL}/chapter/${chapterId}`);
+  if (!result.success) {
+    throw new Error(result.message ?? "No se pudieron cargar los datos del capítulo");
+  }
+  return result.data;
+}
+
+/**
+ * Gets manga chapter list from provider
+ */
+export async function getMangaProviderChapterRead(
+  mangaId: string,
+  chapterId: string,
+): Promise<MangaChapterProviderName> {
+  const result = await request<MangaProviderChapterSource>(`/manga/mangaball/chapter/${mangaId}/${chapterId}`);
+  return result;
+}
+
+/**
+ * Gets manga chapter list from provider
+ */
+export async function getMangaProviderChapterList(
+  mangaId: string,
+): Promise<MangaProviderChapter[]> {
+  const result = await request<MangaProviderChapter[]>(`/manga/mangaball/chapters/${mangaId}`);
+  return result;
+}
+
+/**
+ * Gets manga format chapters (for webtoons, novels, etc.)
+ */
+export async function getMangaFormatChapters(
+  mangaId: string,
+  section: string,
+): Promise<any> {
+  const params = new URLSearchParams({ section, mangaId });
+  return request(`/manga/mangaball/format/chapters?${params}`);
+}
   mangas: Manga[],
   category: MangaCategory,
 ): Manga[] {
@@ -367,4 +552,17 @@ export {
   detectCategoryByContent,
   filterMangasByCategoryAndAdult,
   hasAdultContent,
+  getLatestMangas,
+  getMangaCatalogPage,
+  getMangaTags,
+  getPopularMangas,
+  getRecommendedMangas,
+  searchMangas,
+  getAdultMangas,
+  getAdultMangaCatalog,
+  getMangaDetails,
+  getChapterRead,
+  getMangaProviderChapterRead,
+  getMangaProviderChapterList,
+  getMangaFormatChapters,
 };

@@ -31,7 +31,7 @@ const ENTITIES: Record<string, string> = {
   nbsp: " ",
 };
 
-const CARD = "_id name englishName nativeName thumbnail score availableChapters";
+const CARD = "_id name englishName nativeName countryOfOrigin thumbnail score availableChapters";
 const QUERIES = {
   popular: `query($type:VaildPopularTypeEnumType!,$size:Int!,$dateRange:Int,$page:Int,$allowAdult:Boolean,$allowUnknown:Boolean){queryPopular(type:$type,size:$size,dateRange:$dateRange,page:$page,allowAdult:$allowAdult,allowUnknown:$allowUnknown){total recommendations{anyCard{${CARD}}}}}`,
   search: `query($search:SearchInput,$limit:Int,$page:Int,$translationType:VaildTranslationTypeMangaEnumType,$countryOrigin:VaildCountryOriginEnumType){mangas(search:$search,limit:$limit,page:$page,translationType:$translationType,countryOrigin:$countryOrigin){pageInfo{total}edges{${CARD}}}}`,
@@ -113,6 +113,7 @@ function toCards(list: any[] = []) {
       title: clean(card.name),
       englishTitle: clean(card.englishName),
       nativeTitle: clean(card.nativeName),
+      countryOrigin: card.countryOfOrigin || undefined,
       cover: cover(card.thumbnail),
       score: card.score,
       availableChapters: card.availableChapters || { sub: 0, raw: 0 },

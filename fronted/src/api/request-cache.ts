@@ -5,10 +5,14 @@ interface CacheEntry<T> {
 }
 
 const requestCache = new Map<string, CacheEntry<unknown>>();
-const MAX_ACTIVE_REQUESTS = 6;
-const RETRY_LIMIT = 1;
+const MAX_ACTIVE_REQUESTS = 4;
+const RETRY_LIMIT = 2;
 const STALE_TTL = 15 * 60 * 1000;
-const BASE_RETRY_DELAY = 400;
+const BASE_RETRY_DELAY = 350;
+const MAX_RETRY_DELAY = 4000;
+const CIRCUIT_WINDOW_MS = 30_000;
+const CIRCUIT_FAILURES = 4;
+const CIRCUIT_OPEN_MS = 20_000;
 
 let activeRequests = 0;
 interface QueuedRequest {
@@ -23,22 +27,55 @@ const requestQueue: QueuedRequest[] = [];
 export class RequestError extends Error {
   readonly status?: number;
 
-  constructor(
-    message: string,
-    status?: number,
-  ) {
+  constructor(message: string, status?: number) {
     super(message);
     this.status = status;
   }
 }
 
+const circuitByOrigin = new Map<string, { failures: number[]; openUntil: number }>();
+
+function originOf(url: string) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return url;
+  }
+}
+
+function circuitState(url: string) {
+  const origin = originOf(url);
+  const state = circuitByOrigin.get(origin);
+  if (!state) return { origin, open: false as const };
+  const now = Date.now();
+  state.failures = state.failures.filter((time) => now - time < CIRCUIT_WINDOW_MS);
+  const open = state.openUntil > now && state.failures.length >= CIRCUIT_FAILURES;
+  if (!open && state.openUntil <= now && state.failures.length === 0) circuitByOrigin.delete(origin);
+  return { origin, open, state };
+}
+
+function recordFailure(url: string) {
+  const { origin } = circuitState(url);
+  const state = circuitByOrigin.get(origin) ?? { failures: [], openUntil: 0 };
+  state.failures.push(Date.now());
+  state.failures = state.failures.filter((time) => Date.now() - time < CIRCUIT_WINDOW_MS);
+  if (state.failures.length >= CIRCUIT_FAILURES) {
+    state.openUntil = Date.now() + CIRCUIT_OPEN_MS;
+  }
+  circuitByOrigin.set(origin, state);
+}
+
+function recordSuccess(url: string) {
+  circuitByOrigin.delete(originOf(url));
+}
+
 function isTransientError(cause: unknown) {
   return (
     !(cause instanceof RequestError) ||
+    cause.status === 408 ||
+    cause.status === 425 ||
     cause.status === 429 ||
-    (cause.status !== undefined &&
-      cause.status >= 500 &&
-      cause.status !== 502)
+    (cause.status !== undefined && cause.status >= 500)
   );
 }
 
@@ -46,21 +83,20 @@ function retryAfter(response: Response, attempt: number) {
   const value = response.headers.get("Retry-After");
   if (value) {
     const seconds = Number(value);
-    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+    if (Number.isFinite(seconds)) return Math.min(MAX_RETRY_DELAY, Math.max(0, seconds * 1000));
     const date = Date.parse(value);
-    if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+    if (!Number.isNaN(date)) return Math.min(MAX_RETRY_DELAY, Math.max(0, date - Date.now()));
   }
-  return BASE_RETRY_DELAY * 2 ** attempt;
+  const base = Math.min(MAX_RETRY_DELAY, BASE_RETRY_DELAY * 2 ** attempt);
+  const jitter = base * (0.2 + Math.random() * 0.3);
+  return Math.round(base + jitter);
 }
 
 function wait(milliseconds: number) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
-async function withRequestSlot<T>(
-  load: () => Promise<T>,
-  signal: AbortSignal,
-): Promise<T> {
+async function withRequestSlot<T>(load: () => Promise<T>, signal: AbortSignal): Promise<T> {
   if (activeRequests >= MAX_ACTIVE_REQUESTS) {
     await new Promise<void>((resolve, reject) => {
       const onAbort = () => {
@@ -97,42 +133,52 @@ async function withRequestSlot<T>(
   }
 }
 
-async function fetchJsonWithRetry<T>(
-  url: string,
-  timeoutMs: number,
-): Promise<T> {
+async function fetchJsonWithRetry<T>(url: string, timeoutMs: number): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
+    const circuit = circuitState(url);
+    if (circuit.open) {
+      throw new RequestError(`Circuit breaker open for ${circuit.origin}`, 503);
+    }
+
     let response: Response;
     const signal = AbortSignal.timeout(timeoutMs);
     try {
       response = await withRequestSlot(
-        () => fetch(url, { signal }),
+        () => fetch(url, { signal, headers: { Accept: "application/json" } }),
         signal,
       );
     } catch (cause) {
-      if (signal.aborted || attempt >= RETRY_LIMIT) throw cause;
-      await wait(BASE_RETRY_DELAY * 2 ** attempt);
+      if (signal.aborted) {
+        const timeoutError = new RequestError(`API request timed out for ${new URL(url).pathname}`, 408);
+        recordFailure(url);
+        if (attempt >= RETRY_LIMIT) throw timeoutError;
+        await wait(retryAfter(new Response(null, { status: 503 }), attempt));
+        continue;
+      }
+      recordFailure(url);
+      if (attempt >= RETRY_LIMIT) throw cause;
+      await wait(Math.min(MAX_RETRY_DELAY, BASE_RETRY_DELAY * 2 ** attempt));
       continue;
     }
 
     if (response.ok) {
       try {
-        return (await response.json()) as T;
+        const data = (await response.json()) as T;
+        recordSuccess(url);
+        return data;
       } catch {
-        throw new RequestError(
-          `The API returned invalid JSON for ${new URL(url).pathname}`,
-          response.status,
-        );
+        recordFailure(url);
+        throw new RequestError(`The API returned invalid JSON for ${new URL(url).pathname}`, response.status);
       }
     }
 
-    const error = new RequestError(
-      `API request failed with HTTP ${response.status}`,
-      response.status,
-    );
+    const error = new RequestError(`API request failed with HTTP ${response.status}`, response.status);
+    if (response.status >= 500 || response.status === 429 || response.status === 408) {
+      recordFailure(url);
+    }
     if (!isTransientError(error) || attempt >= RETRY_LIMIT) throw error;
 
-    await response.body?.cancel();
+    await response.body?.cancel().catch(() => undefined);
     await wait(retryAfter(response, attempt));
   }
 }
@@ -148,9 +194,7 @@ export function cachedRequest<T>(
   if (cached && cached.expiresAt > Date.now()) return cached.promise;
 
   const stale =
-    cached &&
-    cached.staleUntil !== undefined &&
-    cached.staleUntil > Date.now()
+    cached && cached.staleUntil !== undefined && cached.staleUntil > Date.now()
       ? cached
       : undefined;
   const entry: CacheEntry<T> = {
@@ -174,16 +218,6 @@ export function cachedRequest<T>(
   return entry.promise;
 }
 
-export function fetchJson<T>(
-  url: string,
-  ttl = 60_000,
-  timeoutMs = 15_000,
-): Promise<T> {
-  return cachedRequest(
-    requestCache,
-    url,
-    () => fetchJsonWithRetry<T>(url, timeoutMs),
-    ttl,
-    isTransientError,
-  );
+export function fetchJson<T>(url: string, ttl = 60_000, timeoutMs = 15_000): Promise<T> {
+  return cachedRequest(requestCache, url, () => fetchJsonWithRetry<T>(url, timeoutMs), ttl, isTransientError);
 }

@@ -12,6 +12,9 @@ import type {
   SeriesRecommendation,
 } from "../interfaces/Series.interface";
 
+let listRequestId = 0;
+let detailsRequestId = 0;
+let recommendationsRequestId = 0;
 let episodeRequestId = 0;
 
 interface SeriesStoreState {
@@ -52,9 +55,11 @@ export const useSeriesStore = create<SeriesStoreState>((set) => ({
   episodesError: null,
 
   getRecentSeries: async (page = 1, perPage = 24) => {
+    const requestId = ++listRequestId;
     set({ loading: true, error: null });
     try {
       const result = await getRecentSeries(page, perPage);
+      if (requestId !== listRequestId) return;
       set({
         seriesList: result.results,
         page: result.page,
@@ -64,6 +69,7 @@ export const useSeriesStore = create<SeriesStoreState>((set) => ({
         loading: false,
       });
     } catch (error) {
+      if (requestId !== listRequestId) return;
       set({
         error: error instanceof Error ? error.message : "Error desconocido",
         loading: false,
@@ -72,6 +78,7 @@ export const useSeriesStore = create<SeriesStoreState>((set) => ({
   },
 
   getSeriesDetails: async (id) => {
+    const requestId = ++detailsRequestId;
     set({
       loading: true,
       error: null,
@@ -80,8 +87,10 @@ export const useSeriesStore = create<SeriesStoreState>((set) => ({
     });
     try {
       const series = await getSeriesDetails(id);
+      if (requestId !== detailsRequestId) return;
       set({ selectedSeries: series, loading: false });
     } catch (error) {
+      if (requestId !== detailsRequestId) return;
       set({
         error: error instanceof Error ? error.message : "Error desconocido",
         loading: false,
@@ -90,11 +99,14 @@ export const useSeriesStore = create<SeriesStoreState>((set) => ({
   },
 
   getRecommendations: async (id, page = 1, perPage = 10) => {
+    const requestId = ++recommendationsRequestId;
     set({ loading: true, error: null });
     try {
       const result = await getSeriesRecommendations(id, page, perPage);
+      if (requestId !== recommendationsRequestId) return;
       set({ recommendations: result.recommendations, loading: false });
     } catch (error) {
+      if (requestId !== recommendationsRequestId) return;
       set({
         error: error instanceof Error ? error.message : "Error desconocido",
         loading: false,

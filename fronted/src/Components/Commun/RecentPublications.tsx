@@ -124,6 +124,10 @@ export function RecentMangaPublications({
 }: RecentMangaPublicationsProps) {
   const { t } = useTranslation();
   const { ref, visible } = useNearViewport<HTMLElement>();
+  const onLanguagesAvailableRef = useRef(onLanguagesAvailable);
+  useEffect(() => {
+    onLanguagesAvailableRef.current = onLanguagesAvailable;
+  }, [onLanguagesAvailable]);
   const loadChapters = useCallback(
     () =>
       getLatestChapters(
@@ -173,7 +177,7 @@ export function RecentMangaPublications({
 
   useEffect(() => {
     if (!chapters) return;
-    onLanguagesAvailable?.(
+    onLanguagesAvailableRef.current?.(
       mangaId,
       [
         ...new Set(
@@ -187,7 +191,7 @@ export function RecentMangaPublications({
         ),
       ],
     );
-  }, [chapters, mangaId, onLanguagesAvailable]);
+  }, [chapters, mangaId]);
 
   return (
     <section className={publicationSectionClasses} ref={ref}>
@@ -311,6 +315,10 @@ export function RecentSeriesPublications({
 }: RecentSeriesPublicationsProps) {
   const { t } = useTranslation();
   const { ref, visible } = useNearViewport<HTMLElement>();
+  const onAudioAvailableRef = useRef(onAudioAvailable);
+  useEffect(() => {
+    onAudioAvailableRef.current = onAudioAvailable;
+  }, [onAudioAvailable]);
   const loadEpisodes = useCallback(
     () => getEpisodePreview(seriesId),
     [seriesId],
@@ -342,8 +350,8 @@ export function RecentSeriesPublications({
         ),
       ),
     ];
-    onAudioAvailable?.(seriesId, audioTypes);
-  }, [onAudioAvailable, query.data, seriesId]);
+    onAudioAvailableRef.current?.(seriesId, audioTypes);
+  }, [query.data, seriesId]);
 
   return (
     <section className={publicationSectionClasses} ref={ref}>

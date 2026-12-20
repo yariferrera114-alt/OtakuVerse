@@ -332,6 +332,10 @@ const latestChapterCache = new Map<
   string,
   { expiresAt: number; promise: Promise<MangaChapter[]> }
 >();
+const searchMangaCache = new Map<
+  string,
+  { expiresAt: number; promise: Promise<Manga[]> }
+>();
 interface AdultCatalogCache {
   mangas: Manga[];
   mangaIds: Set<string>;
@@ -591,34 +595,45 @@ export async function searchMangas(
   includeAdult = false,
   type?: MangaCategory,
 ): Promise<Manga[]> {
-  const params = new URLSearchParams({
-    q: query,
-    page: String(page),
-    limit: String(limit),
-  });
-  if (type) params.set("type", type);
-  try {
-    const result = await request<MangaList>(`/manga/mangaball/search?${params}`);
-    return result.data
-      .filter(
-        (manga) =>
-          (includeAdult || isGeneralTitle(manga)) &&
-          belongsToCategory(manga, type),
-      )
-      .map((manga) =>
-        type ? normalizeMangaForCategory(manga, type, "mangaball") : manga,
-      );
-  } catch (primaryCause) {
-    if (includeAdult) throw primaryCause;
+  const normalizedQuery = query.trim();
+  if (!normalizedQuery) return [];
+  const cacheKey = JSON.stringify([
+    normalizedQuery.toLocaleLowerCase(),
+    page,
+    limit,
+    includeAdult,
+    type ?? "all",
+  ]);
+  return cachedRequest(searchMangaCache, cacheKey, async () => {
+    const params = new URLSearchParams({
+      q: normalizedQuery,
+      page: String(page),
+      limit: String(limit),
+    });
+    if (type) params.set("type", type);
     try {
-      return await searchAllManga(query, page, limit, type);
-    } catch (fallbackCause) {
-      throw new Error(
-        `Manga search is unavailable. Mangaball: ${describeFailure(primaryCause)}. AllManga: ${describeFailure(fallbackCause)}`,
-        { cause: fallbackCause },
+      const result = await request<MangaList>(
+        `/manga/mangaball/search?${params}`,
       );
+      const mangas = uniqueMangas(
+        result.data
+          .filter(
+            (manga) =>
+              (includeAdult || isGeneralTitle(manga)) &&
+              belongsToCategory(manga, type),
+          )
+          .map((manga) =>
+            type ? normalizeMangaForCategory(manga, type, "mangaball") : manga,
+          ),
+      ).slice(0, limit);
+      if (mangas.length > 0 || includeAdult || type) return mangas;
+    } catch (primaryCause) {
+      if (includeAdult) throw primaryCause;
+      // Fall back only when Mangaball has no usable result for this query.
     }
-  }
+
+    return searchAllManga(normalizedQuery, page, limit, type);
+  }, 2 * 60 * 1000);
 }
 
 export async function getMangaDetails(
@@ -1023,24 +1038,22 @@ export function getBrowseMangas(
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
   return request<MangaList>(`/manga/mangaball/${type}?${params}`)
     .then((result) =>
-      result.data
-        .filter(
-          (manga) =>
-            isGeneralTitle(manga) && belongsToCategory(manga, type),
-        )
-        .map((manga) =>
-          normalizeMangaForCategory(manga, type, "mangaball"),
-        ),
+      uniqueMangas(
+        result.data
+          .filter(
+            (manga) =>
+              isGeneralTitle(manga) && belongsToCategory(manga, type),
+          )
+          .map((manga) =>
+            normalizeMangaForCategory(manga, type, "mangaball"),
+          ),
+      ),
     )
-    .catch(async (primaryCause: unknown) => {
-      try {
-        return (await getAllMangaLatest(page, limit, type)).mangas;
-      } catch (fallbackCause) {
-        throw new Error(
-          `Manga browse is unavailable. Mangaball: ${describeFailure(primaryCause)}. AllManga: ${describeFailure(fallbackCause)}`,
-          { cause: fallbackCause },
-        );
-      }
+    .catch((primaryCause: unknown) => {
+      throw new Error(
+        `No se pudo cargar el catálogo de ${type}. ${describeFailure(primaryCause)}`,
+        { cause: primaryCause },
+      );
     });
 }
 

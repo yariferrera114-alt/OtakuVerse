@@ -16,6 +16,11 @@ import type {
     MangaProviderChapterSource,
 } from "../interfaces/manga.interface";
 
+let listRequestId = 0;
+let detailsRequestId = 0;
+let chapterRequestId = 0;
+let recommendationsRequestId = 0;
+
 interface MangaStoreState {
   mangaList: Manga[];
   recomendations: Manga[];
@@ -61,34 +66,41 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
   
 
   mangaPaginados: async (query, page = 1, pageSize = 24, tipo = "manga") => {
+    const requestId = ++listRequestId;
     set({ loading: true, error: null });
     try {
       const mangas = query.trim()
-        ? await searchMangas(query, page, pageSize)
+        ? await searchMangas(query, page, pageSize, false, tipo)
         : await getBrowseMangas(tipo, page, pageSize);
+      if (requestId !== listRequestId) return;
       set({ mangaList: mangas });
     } catch (error) {
+      if (requestId !== listRequestId) return;
       set({ error: getErrorMessage(error, "Error al buscar mangas") });
     } finally {
-      set({ loading: false });
+      if (requestId === listRequestId) set({ loading: false });
     }
   },
 
   homeMangas: async (limit = 24, tipo = "manga") => {
+    const requestId = ++listRequestId;
     set({ loading: true, error: null });
     try {
       const mangas = (await getBrowseMangas(tipo, 1, limit)).filter(
         (manga) => manga.is18plus === false,
       );
+      if (requestId !== listRequestId) return;
       set({ mangaList: mangas });
     } catch (error) {
+      if (requestId !== listRequestId) return;
       set({ error: getErrorMessage(error, "Error al cargar los mangas") });
     } finally {
-      set({ loading: false });
+      if (requestId === listRequestId) set({ loading: false });
     }
   },
 
   mangaDetails: async (slug, language = "en", page = 1, allowFallback = true) => {
+    const requestId = ++detailsRequestId;
     set({
       loading: true,
       error: null,
@@ -104,32 +116,38 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
         30,
         allowFallback,
       );
+      if (requestId !== detailsRequestId) return;
       set({
         selectedManga: manga,
         mangaChapterList: manga.chapters.all_chapters,
       });
     } catch (error) {
+      if (requestId !== detailsRequestId) return;
       set({ error: getErrorMessage(error, "Error al cargar los detalles del manga") });
     } finally {
-      set({ loading: false });
+      if (requestId === detailsRequestId) set({ loading: false });
     }
   },
 
   loadChapter: async (chapterId, source) => {
+    const requestId = ++chapterRequestId;
     set({ loading: true, error: null, selectedChapter: null });
     try {
       const chapter = source
         ? await getMangaProviderChapterRead(source)
         : await getChapterRead(chapterId);
+      if (requestId !== chapterRequestId) return;
       set({ selectedChapter: chapter });
     } catch (error) {
+      if (requestId !== chapterRequestId) return;
       set({ error: getErrorMessage(error, "Error al cargar el capítulo") });
     } finally {
-      set({ loading: false });
+      if (requestId === chapterRequestId) set({ loading: false });
     }
   },
 
   mangaRecomendaciones: async (slug, language = "en", tipo = "manga") => {
+    const requestId = ++recommendationsRequestId;
     set({
       recomendations: [],
       recommendationsLoading: true,
@@ -181,6 +199,7 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
         .sort((left, right) => right.score - left.score)
         .map(({ manga }) => manga);
 
+      if (requestId !== recommendationsRequestId) return;
       set({
         recomendations: (similarMangas.length > 0
           ? similarMangas
@@ -188,6 +207,7 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
         ).slice(0, 12),
       });
     } catch (error) {
+      if (requestId !== recommendationsRequestId) return;
       set({
         recommendationsError: getErrorMessage(
           error,
@@ -195,7 +215,9 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
         ),
       });
     } finally {
-      set({ recommendationsLoading: false });
+      if (requestId === recommendationsRequestId) {
+        set({ recommendationsLoading: false });
+      }
     }
 }
 

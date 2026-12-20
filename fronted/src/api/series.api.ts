@@ -79,6 +79,14 @@ const episodeCache = new Map<
   string,
   { expiresAt: number; promise: Promise<SeriesEpisodeProvider[]> }
 >();
+const episodePreviewCache = new Map<
+  string,
+  { expiresAt: number; promise: Promise<SeriesEpisodeProvider[]> }
+>();
+const seriesDetailCache = new Map<
+  string,
+  { expiresAt: number; promise: Promise<SeriesDetail> }
+>();
 
 type RawSeriesDetail = Omit<SeriesDetail, "relations" | "recommendations"> & {
   relations?: {
@@ -169,9 +177,10 @@ function normalizeEpisodeProviders(response: SeriesEpisodesResponse) {
 async function request<T>(
   path: string,
   timeoutMs = 15_000,
+  ttl = 60_000,
 ): Promise<T> {
   const url = `${API_URL}${path}`;
-  return fetchJson<T>(url, 60_000, timeoutMs);
+  return fetchJson<T>(url, ttl, timeoutMs);
 }
 
 export function getRecentSeries(page = 1, perPage = 24): Promise<SeriesPage> {
@@ -318,14 +327,18 @@ export function getFilteredSeries(
 }
 
 export function getSeriesDetails(id: number | string): Promise<SeriesDetail> {
-  return request<RawSeriesDetail>(
-    `/anime/miruro/info/${encodeURIComponent(id)}`,
-  ).then((raw) => {
+  const cacheKey = String(id);
+  return cachedRequest(seriesDetailCache, cacheKey, async () => {
+    const raw = await request<RawSeriesDetail>(
+      `/anime/miruro/info/${encodeURIComponent(id)}`,
+      20_000,
+      10 * 60 * 1000,
+    );
     if (raw.format === "MOVIE") {
       throw new Error("This content is no longer available.");
     }
     return normalizeSeriesDetail(raw);
-  });
+  }, 10 * 60 * 1000);
 }
 export async function getChapters(
   id: number | string,
@@ -336,85 +349,59 @@ export async function getChapters(
     const episodesPath = preferredProvider
       ? `/anime/anivexa/episodes/${preferredProvider}/${encodeURIComponent(id)}?map=false`
       : `/anime/anivexa/episodes/${encodeURIComponent(id)}`;
-    let response: SeriesEpisodesResponse;
-    try {
-      response = await request<SeriesEpisodesResponse>(episodesPath, 30_000);
-    } catch (cause) {
-      const detail = await getSeriesDetails(id);
-      const count = detail.episodes;
-      if (!count) throw cause;
-      return createEpisodeFallback(id, count);
-    }
-    const providers = normalizeEpisodeProviders(response);
-    if (
-      providers.some((provider) =>
-        Object.values(provider.episodes ?? {}).some(
-          (episodes) => (episodes?.length ?? 0) > 0,
-        ),
-      )
-    ) {
-      return providers;
-    }
-
-    const detail = await getSeriesDetails(id);
-    const count = detail.episodes;
-    if (!count) return providers;
-    return createEpisodeFallback(id, count);
-  });
-}
-
-function createEpisodeFallback(
-  id: number | string,
-  count: number,
-): SeriesEpisodeProvider[] {
-  const episodes = Array.from({ length: Math.floor(count) }, (_, index) => ({
-    id: `watch/all/${String(id)}/all/${index + 1}`,
-    audio: "sub" as const,
-    number: index + 1,
-    title: `Episode ${index + 1}`,
-  }));
-  return [
-    {
-      name: "reanime",
-      meta: { id, source: "AniList episode count" },
-      episodes: { sub: episodes },
-    },
-  ];
+    const response = await request<SeriesEpisodesResponse>(
+      episodesPath,
+      30_000,
+      5 * 60 * 1000,
+    );
+    return normalizeEpisodeProviders(response);
+  }, 5 * 60 * 1000);
 }
 
 export async function getEpisodePreview(
   id: number | string,
 ): Promise<SeriesEpisodeProvider[]> {
-  let previewFailure: unknown;
-  let previewReturned = false;
+  const cacheKey = String(id);
+  return cachedRequest(episodePreviewCache, cacheKey, async () => {
+    try {
+      const response = await request<SeriesEpisodesResponse>(
+        `/anime/anivexa/episodes/preview/${encodeURIComponent(id)}`,
+        20_000,
+        5 * 60 * 1000,
+      );
+      const preview = trimLatestEpisodes(normalizeEpisodeProviders(response));
+      if (preview.length > 0) return preview;
+      throw new Error("The preview endpoint returned no playable episodes.");
+    } catch (previewCause) {
+      const providerErrors: unknown[] = [];
+      for (const providerName of ["animegg", "reanime"] as const) {
+        try {
+          const providers = await getChapters(id, providerName);
+          const preview = trimLatestEpisodes(providers);
+          if (preview.length > 0) return preview;
+          providerErrors.push(
+            new Error(`${providerName} returned no playable episodes.`),
+          );
+        } catch (cause) {
+          providerErrors.push(cause);
+        }
+      }
 
-  try {
-    const response = await request<SeriesEpisodesResponse>(
-      `/anime/anivexa/episodes/preview/${encodeURIComponent(id)}`,
-    );
-    previewReturned = true;
-    const preview = trimLatestEpisodes(normalizeEpisodeProviders(response));
-    if (preview.length > 0) return preview;
-  } catch (previewCause) {
-    previewFailure = previewCause;
-  }
-
-  try {
-    const detail = await getSeriesDetails(id);
-    const count = detail.episodes;
-    if (count) {
-      return createEpisodeFallback(id, count);
+      try {
+        const providers = await getChapters(id);
+        const preview = trimLatestEpisodes(providers);
+        if (preview.length > 0) return preview;
+        throw new Error("No providers returned playable episodes.", {
+          cause: previewCause,
+        });
+      } catch (fallbackCause) {
+        throw new Error(
+          `Episode preview failed (${describeRequestFailure(previewCause)}); provider fallback failed (${providerErrors.map(describeRequestFailure).join("; ")}); full fallback failed (${describeRequestFailure(fallbackCause)}).`,
+          { cause: fallbackCause },
+        );
+      }
     }
-    throw new Error("The series has no episode count.");
-  } catch (fallbackCause) {
-    const previewStatus = previewReturned
-      ? "The preview returned no playable episodes"
-      : `Episode preview failed (${describeRequestFailure(previewFailure)})`;
-    throw new Error(
-      `${previewStatus}; full episode fallback failed (${describeRequestFailure(fallbackCause)}).`,
-      { cause: fallbackCause },
-    );
-  }
+  }, 5 * 60 * 1000);
 }
 
 function describeRequestFailure(cause: unknown) {

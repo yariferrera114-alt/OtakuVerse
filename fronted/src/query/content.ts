@@ -129,7 +129,7 @@ export function useMangaCatalogQuery({
     if (query) {
       return {
         kind: "search",
-        mangas: await searchMangas(query, 1, limit),
+        mangas: await searchMangas(query, 1, limit, false, category),
       };
     }
     return {

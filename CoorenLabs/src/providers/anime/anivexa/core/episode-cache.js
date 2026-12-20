@@ -10,6 +10,7 @@ const EMPTY_PROBE_INTERVAL = 5 * TTL.minute;
 const AIRING_PROBE_INTERVAL = 5 * TTL.minute;
 const AIRING_EARLY_WINDOW = 10 * TTL.minute;
 const AIRING_FAST_WINDOW = 6 * TTL.hour;
+const FAST_PROVIDER_NAMES = PROVIDER_NAMES.filter((name) => name !== "mkissa");
 
 const refreshing = new Set();
 
@@ -48,9 +49,15 @@ function resolveShared(anilistId, fresh = false) {
   return Promise.all([mediaOrNull(anilistId), getAniZip(anilistId, fresh)]);
 }
 
-async function buildResponse(anilistId, media, anizip, fresh = false) {
+async function buildResponse(
+  anilistId,
+  media,
+  anizip,
+  fresh = false,
+  providerNames = PROVIDER_NAMES,
+) {
   const [providers, mapping] = await Promise.all([
-    providerEpisodes(PROVIDER_NAMES, anilistId, media, anizip, { fresh }),
+    providerEpisodes(providerNames, anilistId, media, anizip, { fresh }),
     mapAnimeIds(anilistId).catch(() => null),
   ]);
   return { page: 1, type: "all", mappings: mapping?.mappings ?? null, ...providers };
@@ -148,7 +155,13 @@ export async function getEpisodesResponse(anilistId) {
     return entry.data;
   }
   const [media, anizip] = await resolveShared(anilistId);
-  const result = await buildResponse(anilistId, media, anizip);
+  const result = await buildResponse(
+    anilistId,
+    media,
+    anizip,
+    false,
+    FAST_PROVIDER_NAMES,
+  );
   write(key, result, FULL_TTL, NORMAL_PROBE_INTERVAL);
   write(`sync:${anilistId}`, syncState(result, media), FULL_TTL, NORMAL_PROBE_INTERVAL);
   return result;
@@ -221,10 +234,15 @@ export async function getEpisodePreviewResponse(anilistId) {
 
   const [media, anizip] = await resolveShared(anilistId);
   const result = await providerEpisodes(
-    ["reanime"],
+    ["reanime", "animegg", "anikoto"],
     anilistId,
     media,
     anizip,
+    { budgetMs: 8_000 },
   );
-  return previewResponse("reanime", result.reanime ?? {});
+  const provider =
+    ["reanime", "animegg", "anikoto"].find((name) =>
+      providerHasEpisodes(result[name]),
+    ) ?? "reanime";
+  return previewResponse(provider, result[provider] ?? {});
 }

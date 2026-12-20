@@ -467,6 +467,7 @@ function Series({ landing }: { landing?: AnimeLanding }) {
     series: SeriesItem,
     coverOnly = false,
     horizontal = !coverOnly,
+    largePoster = false,
   ) => {
     const title = getSeriesTitle(series, language);
     const cover = series.coverImage?.extraLarge ?? series.coverImage?.large;
@@ -478,6 +479,7 @@ function Series({ landing }: { landing?: AnimeLanding }) {
         image={cover}
         posterOnly={coverOnly}
         horizontal={horizontal}
+        largePoster={largePoster}
         to={`/animes/${encodeURIComponent(title)}/series/${series.id}`}
       >
         {coverOnly ? null : (
@@ -676,7 +678,9 @@ function Series({ landing }: { landing?: AnimeLanding }) {
               <p>{t("noCatalogResults")}</p>
             )}
           <div className="media-grid [display:grid] [grid-template-columns:repeat(3,_minmax(0,_1fr))] [gap:1rem] max-[1000px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))] max-[520px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))]">
-            {visibleCatalogSeries.map((series) => renderSeriesCard(series))}
+            {visibleCatalogSeries.map((series) =>
+              renderSeriesCard(series, false, true, true),
+            )}
           </div>
           {pageNumbers.length > 0 && (
             <nav

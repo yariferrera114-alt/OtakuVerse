@@ -39,7 +39,9 @@ export default {
     const { pathname, search } = new URL(request.url);
     if (
       shouldUseRenderFallback(pathname) &&
-      (response.status === 403 || response.status >= 500)
+      (response.status === 404 ||
+        response.status === 403 ||
+        response.status >= 500)
     ) {
       const fallback = await fetch(`${RENDER_FALLBACK}${pathname}${search}`, {
         headers: request.headers,

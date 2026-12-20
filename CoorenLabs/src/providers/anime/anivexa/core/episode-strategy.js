@@ -2,7 +2,7 @@ import { Logger } from "../../../../core/logger";
 import { PROVIDERS } from "../providers/index.js";
 import { cached, episodeTtl } from "./cache.js";
 
-const BUDGET_MS = 20_000;
+const DEFAULT_BUDGET_MS = 20_000;
 
 function orderEpisodeFields(data) {
   if (!data?.episodes || typeof data.episodes !== "object") return data;
@@ -22,18 +22,24 @@ function orderEpisodeFields(data) {
   return { ...data, episodes };
 }
 
-function withBudget(task, name) {
+function withBudget(task, name, budgetMs) {
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(
-      () => reject(new Error(`${name} did not respond within ${BUDGET_MS / 1000}s`)),
-      BUDGET_MS,
+      () => reject(new Error(`${name} did not respond within ${budgetMs / 1000}s`)),
+      budgetMs,
     );
   });
   return Promise.race([task, timeout]).finally(() => clearTimeout(timer));
 }
 
-export async function providerEpisodes(names, anilistId, media, anizip, { fresh = false } = {}) {
+export async function providerEpisodes(
+  names,
+  anilistId,
+  media,
+  anizip,
+  { fresh = false, budgetMs = DEFAULT_BUDGET_MS } = {},
+) {
   const { ttl, refreshAfter } = episodeTtl(media?.status ?? "RELEASING");
   const ctx = { media, anizip };
   const pairs = await Promise.all(
@@ -42,7 +48,7 @@ export async function providerEpisodes(names, anilistId, media, anizip, { fresh 
         PROVIDERS[name].getEpisodes(anilistId, ctx),
       );
       try {
-        return [name, orderEpisodeFields(await withBudget(task, name))];
+        return [name, orderEpisodeFields(await withBudget(task, name, budgetMs))];
       } catch (error) {
         Logger.debug(`[anivexa] episodes ${name}:${anilistId} failed: ${error.message}`);
         return [name, { error: error.message }];

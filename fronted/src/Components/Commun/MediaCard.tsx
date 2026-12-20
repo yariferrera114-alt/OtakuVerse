@@ -8,6 +8,7 @@ interface MediaCardProps {
   children?: ReactNode;
   posterOnly?: boolean;
   horizontal?: boolean;
+  largePoster?: boolean;
   hideTitle?: boolean;
 }
 
@@ -18,12 +19,20 @@ function MediaCard({
   children,
   posterOnly = false,
   horizontal = false,
+  largePoster = false,
   hideTitle = false,
 }: MediaCardProps) {
   const [failedImage, setFailedImage] = useState<string | null>(null);
 
   return (
-    <article className={`media-card${horizontal ? " media-card--horizontal [.media-grid--recent:not(.series-recent-grid)_&]:[grid-template-columns:minmax(4rem,_30%)_minmax(0,_1fr)] [.light-novel-recent-grid_&]:[min-height:13.5rem] [.light-novel-recent-grid_&]:[grid-template-columns:38%_minmax(0,_62%)] max-[760px]:[.light-novel-recent-grid_&]:[min-height:0] max-[760px]:[.light-novel-recent-grid_&]:[grid-template-columns:minmax(5rem,_28%)_minmax(0,_1fr)] max-[760px]:[.light-novel-recent-grid_&]:[border-bottom:1px_solid_color-mix(in_srgb,_var(--app-muted)_22%,_transparent)] max-[760px]:[.light-novel-recent-grid_&]:[padding-bottom:0.85rem] [display:grid] [grid-template-columns:minmax(4rem,_34%)_minmax(0,_1fr)] [min-height:9.5rem]" : ""}`}>
+    <article
+      className={`media-card${horizontal ? " media-card--horizontal [.media-grid--recent:not(.series-recent-grid)_&]:[grid-template-columns:minmax(4rem,_30%)_minmax(0,_1fr)] [.light-novel-recent-grid_&]:[min-height:13.5rem] [.light-novel-recent-grid_&]:[grid-template-columns:38%_minmax(0,_62%)] max-[760px]:[.light-novel-recent-grid_&]:[min-height:0] max-[760px]:[.light-novel-recent-grid_&]:[grid-template-columns:minmax(5rem,_28%)_minmax(0,_1fr)] max-[760px]:[.light-novel-recent-grid_&]:[border-bottom:1px_solid_color-mix(in_srgb,_var(--app-muted)_22%,_transparent)] max-[760px]:[.light-novel-recent-grid_&]:[padding-bottom:0.85rem] [display:grid] [grid-template-columns:minmax(4rem,_34%)_minmax(0,_1fr)] [min-height:9.5rem]" : ""}`}
+      style={
+        largePoster
+          ? { gridTemplateColumns: "minmax(5.5rem, 46%) minmax(0, 1fr)" }
+          : undefined
+      }
+    >
       <Link
         className="media-card__link block min-w-0 cursor-pointer text-inherit no-underline [.media-card--horizontal_>_&]:[height:100%] [.media-card--horizontal_>_&]:!h-auto [.media-grid--list_&]:[display:grid] [.media-grid--list_&]:[grid-template-columns:6rem_minmax(0,_1fr)] [.media-grid--list_&]:[align-items:center] max-[520px]:[.media-grid--list_&]:[grid-template-columns:4.5rem_minmax(0,_1fr)]"
         to={to}

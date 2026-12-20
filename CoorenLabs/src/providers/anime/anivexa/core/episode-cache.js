@@ -6,6 +6,7 @@ import { mapAnimeIds } from "./mapper.js";
 
 const FULL_TTL = 30 * TTL.day;
 const NORMAL_PROBE_INTERVAL = 15 * TTL.minute;
+const EMPTY_PROBE_INTERVAL = 5 * TTL.minute;
 const AIRING_PROBE_INTERVAL = 5 * TTL.minute;
 const AIRING_EARLY_WINDOW = 10 * TTL.minute;
 const AIRING_FAST_WINDOW = 6 * TTL.hour;
@@ -27,7 +28,10 @@ function latestEpisode(data) {
 }
 
 function failedProviders(data) {
-  return PROVIDER_NAMES.filter((name) => !data?.[name] || data[name].error);
+  return PROVIDER_NAMES.filter((name) => {
+    const provider = data?.[name];
+    return !provider || provider.error || !providerHasEpisodes(provider);
+  });
 }
 
 function latestAniZipEpisode(anizip) {
@@ -54,11 +58,14 @@ async function buildResponse(anilistId, media, anizip, fresh = false) {
 
 function probeInterval(state) {
   const airMs = state?.nextAiringAt ? state.nextAiringAt * 1000 : null;
-  if (!airMs) return NORMAL_PROBE_INTERVAL;
   const now = Date.now();
-  return now >= airMs - AIRING_EARLY_WINDOW && now <= airMs + AIRING_FAST_WINDOW
-    ? AIRING_PROBE_INTERVAL
-    : NORMAL_PROBE_INTERVAL;
+  if (
+    airMs &&
+    now >= airMs - AIRING_EARLY_WINDOW &&
+    now <= airMs + AIRING_FAST_WINDOW
+  )
+    return AIRING_PROBE_INTERVAL;
+  return state?.latestEpisode ? NORMAL_PROBE_INTERVAL : EMPTY_PROBE_INTERVAL;
 }
 
 function shouldRebuild(entry, media, anizip) {
@@ -136,7 +143,7 @@ async function scheduleRefresh(anilistId, entry) {
 export async function getEpisodesResponse(anilistId) {
   const key = `episodes:${anilistId}`;
   const entry = await read(key);
-  if (entry && failedProviders(entry.data).length < PROVIDER_NAMES.length) {
+  if (entry?.data) {
     await scheduleRefresh(anilistId, entry);
     return entry.data;
   }

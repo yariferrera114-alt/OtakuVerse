@@ -86,6 +86,8 @@ function MangaCard({
   const { t } = useTranslation();
   const title = manga.title;
   const views = manga.stats_count?.views ?? manga.views;
+  const showChapterPreview =
+    showChapters && !manga._id.startsWith("allmanga-");
   const destination = `/${encodeURIComponent(manga.slug ?? manga._id)}/details/${encodeURIComponent(manga._id)}?type=${category}`;
   const genres = [...(manga.genres ?? []), ...(manga.tags ?? [])]
     .map((genre) => genre.name ?? genre.tag)
@@ -151,7 +153,7 @@ function MangaCard({
           )}
         </p>
       )}
-      {showChapters && (
+      {showChapterPreview && (
         <RecentMangaPublications
           mangaId={manga._id}
           title={manga.slug ?? manga._id}

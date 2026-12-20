@@ -1,9 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import "../../i18n";
+import i18n, { getDetectedBrowserLanguage } from "../../i18n";
 import { AdultAccessProvider } from "./AdultAccess";
 import SiteFooter from "./SiteFooter";
 
@@ -13,6 +13,13 @@ const SearchBar = dynamic(() => import("./SearchBar"), { ssr: false });
 export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const language = getDetectedBrowserLanguage();
+    if (language) {
+      void i18n.changeLanguage(language);
+    }
+  }, []);
 
   return (
     <AdultAccessProvider>

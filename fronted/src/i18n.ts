@@ -2,7 +2,19 @@ import i18n from "i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import { initReactI18next } from "react-i18next";
 
+const detectedBrowserLanguage =
+  typeof window === "undefined"
+    ? undefined
+    : new LanguageDetector().detect(["localStorage", "navigator"]);
+
+export function getDetectedBrowserLanguage() {
+  return Array.isArray(detectedBrowserLanguage)
+    ? detectedBrowserLanguage[0]
+    : detectedBrowserLanguage;
+}
+
 void i18n.use(LanguageDetector).use(initReactI18next).init({
+  lng: "en",
   resources: {
     en: {
       translation: {

@@ -4,7 +4,7 @@ export function generateStaticParams() {
   return [{ id: "placeholder" }];
 }
 
-export const dynamicParams = false;
+export const dynamicParams = true;
 
 export default function NovelDetailsPage() {
   return <RouteView route="format-detail" category="lightNovels" />;

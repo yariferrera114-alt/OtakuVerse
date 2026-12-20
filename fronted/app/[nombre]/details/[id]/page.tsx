@@ -5,7 +5,7 @@ export function generateStaticParams() {
   return [{ nombre: "placeholder", id: "placeholder" }];
 }
 
-export const dynamicParams = false;
+export const dynamicParams = true;
 
 export const metadata: Metadata = {
   title: "Detalles",

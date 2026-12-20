@@ -13,7 +13,7 @@ export function generateStaticParams() {
   ];
 }
 
-export const dynamicParams = false;
+export const dynamicParams = true;
 
 export const metadata: Metadata = {
   title: "Reproductor de anime",

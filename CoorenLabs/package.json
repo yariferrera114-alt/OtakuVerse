@@ -3,14 +3,14 @@
   "type": "module",
   "private": true,
   "scripts": {
-  "dev": "tsx watch src/index.ts",
-  "start": "tsx src/index.ts",
-  "dev:worker": "wrangler dev",
-  "deploy:worker": "wrangler deploy",
-  "check:worker": "wrangler deploy --dry-run --outdir dist-worker",
-  "typecheck": "tsc --noEmit",
-  "lint": "eslint ."
-},
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "dev:worker": "wrangler dev",
+    "deploy:worker": "wrangler deploy",
+    "check:worker": "wrangler deploy --dry-run --outdir dist-worker",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
   "dependencies": {
     "@elysiajs/cors": "^1.4.1",
     "@elysiajs/node": "^1.4.5",

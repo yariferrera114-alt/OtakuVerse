@@ -41,6 +41,29 @@ function withCacheControl(response: Response, seconds: number) {
   });
 }
 
+function withCors(request: Request, response: Response) {
+  const headers = new Headers(response.headers);
+  const origin = request.headers.get("Origin") || "*";
+  headers.set("Access-Control-Allow-Origin", origin);
+  headers.set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+  headers.set(
+    "Access-Control-Allow-Headers",
+    request.headers.get("Access-Control-Request-Headers") || "Content-Type, Authorization",
+  );
+  headers.set("Access-Control-Max-Age", "86400");
+  const vary = headers.get("Vary");
+  headers.set("Vary", vary ? (vary.includes("Origin") ? vary : `${vary}, Origin`) : "Origin");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function preflight(request: Request) {
+  return withCors(request, new Response(null, { status: 204 }));
+}
+
 let appPromise: Promise<any> | null = null;
 
 async function getApp(bindings: CloudflareEnv, origin: string) {
@@ -64,6 +87,8 @@ export default {
     bindings: CloudflareEnv,
     context: CloudflareContext,
   ): Promise<Response> {
+    if (request.method === "OPTIONS") return preflight(request);
+
     const url = new URL(request.url);
     const { pathname, search } = url;
     const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
@@ -71,7 +96,7 @@ export default {
 
     if (canCache && cache) {
       const cached = await cache.match(request);
-      if (cached) return cached;
+      if (cached) return withCors(request, cached);
     }
 
     const app = await getApp(bindings, url.origin);
@@ -93,6 +118,6 @@ export default {
       if (cache) context.waitUntil(cache.put(request, response.clone()));
     }
 
-    return response;
+    return withCors(request, response);
   },
 };

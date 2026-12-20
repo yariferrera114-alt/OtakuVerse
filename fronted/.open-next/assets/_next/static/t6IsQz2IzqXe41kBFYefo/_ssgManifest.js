@@ -1,0 +1,1 @@
+self.__SSG_MANIFEST=new Set(["\u002F[nombre]\u002Fdetails\u002F[id]","\u002F[nombre]\u002Fread\u002F[id]\u002F[chapter]","\u002Fanimes\u002F[title]\u002Fseries\u002F[id]","\u002Fanimes\u002F[title]\u002Fseries\u002F[id]\u002Fepisode\u002F[provider]\u002F[audio]\u002F[episode]","\u002Fnovelas\u002F[id]","\u002Fwebtoons\u002F[id]"]);self.__SSG_MANIFEST_CB&&self.__SSG_MANIFEST_CB()

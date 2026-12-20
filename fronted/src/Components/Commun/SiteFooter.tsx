@@ -23,9 +23,11 @@ function SiteFooter() {
         <div className="flex items-center gap-3">
           <img
             className="h-11 w-11 shrink-0 object-contain"
-            src="/otakuverse-mark.png"
+            src="/otakuverse-mark.webp"
             alt=""
             aria-hidden="true"
+            width={88}
+            height={68}
           />
           <div className="min-w-0">
             <Link

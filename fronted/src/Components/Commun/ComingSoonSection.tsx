@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "../../navigation";
-import { getComingSoonMedia } from "../../api/series.api";
 import type { ComingSoonMedia } from "../../interfaces/Series.interface";
+import { useComingSoonMediaQuery } from "../../query/content";
 import { SkeletonBlock } from "./LoadingSkeleton";
 
 function ComingSoonCarousel({
@@ -105,6 +105,8 @@ function ComingSoonCarousel({
         src={current.banner || current.poster}
         alt=""
         aria-hidden="true"
+        decoding="async"
+        fetchPriority="high"
       />
       {items.map((item, index) =>
         index !== activeIndex && index !== (activeIndex + 1) % items.length ? null : (
@@ -190,30 +192,22 @@ function ComingSoonCarousel({
 
 function ComingSoonSection() {
   const { t, i18n } = useTranslation();
-  const [state, setState] = useState<{
-    items: ComingSoonMedia[];
-    error: string | null;
-  } | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    getComingSoonMedia()
-      .then((items) => {
-        if (active) setState({ items, error: null });
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setState({
-            items: [],
-            error: cause instanceof Error ? cause.message : t("unknownError"),
-          });
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [t]);
+  const query = useComingSoonMediaQuery();
+  const state = useMemo(
+    () =>
+      query.data
+        ? { items: query.data, error: null }
+        : query.error
+          ? {
+              items: [],
+              error:
+                query.error instanceof Error
+                  ? query.error.message
+                  : t("unknownError"),
+            }
+          : null,
+    [query.data, query.error, t],
+  );
 
   return (
     <div className="-mt-6">

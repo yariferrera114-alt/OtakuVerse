@@ -1,16 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "../../navigation";
-import {
-  getPopularMangaFormat,
-  type MangaFormatSection,
-} from "../../api/series.api";
+import type { MangaFormatSection } from "../../api/series.api";
 import {
   getLatestChapters,
   searchMangas,
 } from "../../api/manga.api";
 import type { MangaChapter } from "../../interfaces/manga.interface";
 import type { ComingSoonMedia } from "../../interfaces/Series.interface";
+import { useMangaFormatCatalogQuery } from "../../query/content";
 import Carousel from "../Commun/Carousel";
 import ComingSoonSection from "../Commun/ComingSoonSection";
 import { MediaGridSkeleton, SkeletonBlock } from "../Commun/LoadingSkeleton";
@@ -20,7 +18,6 @@ import Seo from "../Commun/Seo";
 import ViewAllButton from "../Commun/ViewAllButton";
 
 type CatalogCategory = "lightNovels" | "webtoons";
-type CatalogData = Record<MangaFormatSection, ComingSoonMedia[]>;
 const pageSize = 30;
 const statusFilterOptions = [
   { value: "RELEASING", label: "statusOngoing" },
@@ -29,12 +26,6 @@ const statusFilterOptions = [
   { value: "CANCELLED", label: "statusCancelled" },
   { value: "NOT_YET_RELEASED", label: "statusAnnounced" },
 ] as const;
-
-const emptyCatalog: CatalogData = {
-  popular: [],
-  recommended: [],
-  recent: [],
-};
 
 function MangaFormatChapterPreview({
   item,
@@ -167,18 +158,10 @@ function MangaFormatChapterPreview({
 
 function MangaFormatCatalog({ category }: { category: CatalogCategory }) {
   const { t, i18n } = useTranslation();
-  const [catalogState, setCatalogState] = useState<{
-    category: CatalogCategory;
-    sections: CatalogData;
-    errors: string[];
-  } | null>(null);
-  const loading = catalogState?.category !== category;
-  const sections =
-    catalogState?.category === category
-      ? catalogState.sections
-      : emptyCatalog;
-  const errors =
-    catalogState?.category === category ? catalogState.errors : [];
+  const catalogQuery = useMangaFormatCatalogQuery(category);
+  const loading = catalogQuery.isPending;
+  const sections = catalogQuery.data.sections;
+  const errors = catalogQuery.data.errors;
   const [showCatalog, setShowCatalog] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedGenre, setSelectedGenre] = useState("");
@@ -199,39 +182,6 @@ function MangaFormatCatalog({ category }: { category: CatalogCategory }) {
     return () =>
       window.removeEventListener("scroll", updateScrollTopVisibility);
   }, []);
-
-  useEffect(() => {
-    let active = true;
-    const sectionNames: MangaFormatSection[] =
-      category === "webtoons"
-        ? ["popular", "recent"]
-        : ["popular", "recommended", "recent"];
-
-    Promise.allSettled(
-      sectionNames.map((section) => getPopularMangaFormat(category, section)),
-    ).then((results) => {
-      if (!active) return;
-      const next = { ...emptyCatalog };
-      const failures: string[] = [];
-      results.forEach((result, index) => {
-        const section = sectionNames[index];
-        if (result.status === "fulfilled") {
-          next[section] = result.value;
-        } else {
-          failures.push(
-            result.reason instanceof Error
-              ? result.reason.message
-              : t("unknownError"),
-          );
-        }
-      });
-      setCatalogState({ category, sections: next, errors: failures });
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [category, t]);
 
   const recommended = useMemo(() => {
     if (sections.recommended.length > 0) return sections.recommended;

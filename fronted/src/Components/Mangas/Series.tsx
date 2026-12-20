@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   getFilteredSeries,
@@ -9,7 +10,6 @@ import {
 import type {
   Series as SeriesItem,
   SeriesEpisodeAudio,
-  SeriesPage,
   SeriesRecommendation,
 } from "../../interfaces/Series.interface";
 import Carousel from "../Commun/Carousel";
@@ -156,20 +156,6 @@ function Series({ landing }: { landing?: AnimeLanding }) {
     season: seasonLabel,
     year: currentSeason.year,
   };
-  const [discoveryState, setDiscoveryState] = useState<{
-    popular: SeriesItem[];
-    options: SeriesFilterOption[];
-    error: string | null;
-  } | null>(null);
-  const [recommendationState, setRecommendationState] = useState<{
-    seedId: number;
-    items: SeriesRecommendation[];
-    error: string | null;
-  } | null>(null);
-  const [recentState, setRecentState] = useState<{
-    series: SeriesItem[];
-    error: string | null;
-  } | null>(null);
   const recommendationsSectionRef = useRef<HTMLElement>(null);
   const [recommendationsVisible, setRecommendationsVisible] = useState(false);
   const [showCatalog, setShowCatalog] = useState(Boolean(landing));
@@ -183,35 +169,108 @@ function Series({ landing }: { landing?: AnimeLanding }) {
     return [];
   });
   const [page, setPage] = useState(1);
-  const [catalogState, setCatalogState] = useState<{
-    key: string;
-    page: SeriesPage | null;
-    error: string | null;
-  } | null>(null);
-  const filterOptions = discoveryState?.options.length
-    ? discoveryState.options
-    : DEFAULT_FILTER_OPTIONS;
+  const loadOverview = useCallback(async () => {
+    const [recent, popular] = await Promise.allSettled([
+      getRecentSeries(1, RECENT_SIZE),
+      getPopularSeries(1, popularSize),
+    ]);
+    return {
+      recentPage: recent.status === "fulfilled" ? recent.value : null,
+      popularPage: popular.status === "fulfilled" ? popular.value : null,
+      recentError:
+        recent.status === "rejected"
+          ? recent.reason instanceof Error
+            ? recent.reason.message
+            : String(recent.reason)
+          : null,
+      popularError:
+        popular.status === "rejected"
+          ? popular.reason instanceof Error
+            ? popular.reason.message
+            : String(popular.reason)
+          : null,
+    };
+  }, []);
+  const overviewQuery = useQuery({
+    queryKey: ["anime-overview"],
+    queryFn: loadOverview,
+    enabled: !landing,
+  });
   const popularSeries = useMemo(
-    () => discoveryState?.popular ?? [],
-    [discoveryState],
+    () =>
+      overviewQuery.data?.popularPage?.results.slice(0, FEATURED_SIZE) ?? [],
+    [overviewQuery.data?.popularPage],
   );
-  const popularLoading = discoveryState === null;
-  const popularError = discoveryState?.error ?? null;
+  const filterOptions = useMemo(
+    () =>
+      popularSeries.length > 0
+        ? makeFilterOptions(popularSeries)
+        : DEFAULT_FILTER_OPTIONS,
+    [popularSeries],
+  );
+  const popularLoading = !landing && overviewQuery.isPending;
+  const popularError = overviewQuery.data?.popularError ?? null;
   const seedId = popularSeries[0]?.id;
-  const recommendedSeries =
-    seedId !== undefined && recommendationState?.seedId === seedId
-      ? recommendationState.items
-      : [];
+  const fallbackRecommendations = useMemo(
+    () =>
+      popularSeries
+        .filter((series) => series.id !== seedId)
+        .slice(0, FEATURED_SIZE)
+        .map((series) => ({
+          rating: 0,
+          mediaRecommendation: series,
+        })),
+    [popularSeries, seedId],
+  );
+  const loadRecommendations = useCallback(async () => {
+    if (seedId === undefined) return [];
+    const result = await getSeriesRecommendations(
+      seedId,
+      1,
+      FEATURED_SIZE,
+    );
+    const recommendations = result.recommendations.filter(
+      (recommendation) =>
+        recommendation.mediaRecommendation.isAdult !== true,
+    );
+    return recommendations.length > 0
+      ? recommendations
+      : fallbackRecommendations;
+  }, [fallbackRecommendations, seedId]);
+  const recommendationsQuery = useQuery({
+    queryKey: ["anime-recommendations", seedId],
+    queryFn: loadRecommendations,
+    enabled:
+      recommendationsVisible &&
+      seedId !== undefined &&
+      popularSeries.length > 0,
+  });
+  const recommendedSeries = recommendationsQuery.data ?? [];
   const recommendationsError =
-    seedId !== undefined && recommendationState?.seedId === seedId
-      ? recommendationState.error
-      : null;
+    recommendationsQuery.error instanceof Error
+      ? recommendationsQuery.error.message
+      : recommendationsQuery.error
+        ? t("unknownError")
+        : null;
   const recommendationsLoading =
     popularLoading ||
-    (seedId !== undefined && recommendationState?.seedId !== seedId);
-  const recentSeries = recentState?.series ?? [];
-  const recentLoading = recentState === null;
-  const recentError = recentState?.error ?? null;
+    (seedId !== undefined && recommendationsQuery.isPending);
+  const recentSeries = useMemo(
+    () =>
+      sortRecentSeries(
+        overviewQuery.data?.recentPage?.results ??
+          overviewQuery.data?.popularPage?.results ??
+          [],
+      ).slice(0, RECENT_SIZE),
+    [overviewQuery.data],
+  );
+  const recentLoading = !landing && overviewQuery.isPending;
+  const recentError =
+    overviewQuery.data?.recentError && recentSeries.length > 0
+      ? t("catalogFallbackNotice", {
+          detail: overviewQuery.data.recentError,
+        })
+      : overviewQuery.data?.recentError ?? null;
   const selectedFiltersKey = selectedFilters.join(",");
   const seasonFilterKey =
     landing === "season"
@@ -220,12 +279,47 @@ function Series({ landing }: { landing?: AnimeLanding }) {
   const catalogKey = showCatalog
     ? `${page}:${selectedFiltersKey}:${seasonFilterKey}`
     : null;
-  const catalogPage =
-    catalogKey && catalogState?.key === catalogKey ? catalogState.page : null;
+  const loadCatalog = useCallback(async () => {
+    const options = selectedFiltersKey
+      .split(",")
+      .filter(Boolean)
+      .map((selected) => resolveFilterOption(selected, filterOptions))
+      .filter(
+        (option): option is SeriesFilterOption => option !== undefined,
+      );
+    return getFilteredSeries(page, pageSize, {
+      genres: options
+        .filter((option) => option.kind === "genre")
+        .map((option) => option.value),
+      tags: options
+        .filter((option) => option.kind === "tag")
+        .map((option) => option.value),
+      ...(landing === "season"
+        ? { season: currentSeason.season, year: currentSeason.year }
+        : {}),
+    });
+  }, [
+    currentSeason,
+    filterOptions,
+    landing,
+    page,
+    selectedFiltersKey,
+  ]);
+  const catalogQuery = useQuery({
+    queryKey: ["anime-catalog", catalogKey],
+    queryFn: loadCatalog,
+    enabled: catalogKey !== null,
+    placeholderData: keepPreviousData,
+  });
+  const catalogPage = catalogQuery.data ?? null;
   const catalogError =
-    catalogKey && catalogState?.key === catalogKey ? catalogState.error : null;
+    catalogQuery.error instanceof Error
+      ? catalogQuery.error.message
+      : catalogQuery.error
+        ? t("unknownError")
+        : null;
   const catalogLoading =
-    catalogKey !== null && catalogState?.key !== catalogKey;
+    catalogQuery.isPending || catalogQuery.isFetching;
   const reportAvailableAudio = useCallback(
     (seriesId: number, audioTypes: SeriesEpisodeAudio[]) => {
       setAvailableAudioById((current) => {
@@ -273,78 +367,6 @@ function Series({ landing }: { landing?: AnimeLanding }) {
   );
 
   useEffect(() => {
-    if (landing) return;
-    let active = true;
-    const unknownError = t("unknownError");
-
-    getRecentSeries(1, RECENT_SIZE)
-      .then((result) => {
-        if (active) {
-          setRecentState({
-            series: sortRecentSeries(result.results).slice(0, RECENT_SIZE),
-            error: null,
-          });
-        }
-      })
-      .catch(async (cause: unknown) => {
-        if (active) {
-          try {
-            const fallback = await getPopularSeries(1, RECENT_SIZE);
-            if (active) {
-              setRecentState({
-                series: sortRecentSeries(fallback.results).slice(0, RECENT_SIZE),
-                error: t("catalogFallbackNotice", {
-                  detail:
-                    cause instanceof Error ? cause.message : unknownError,
-                }),
-              });
-            }
-          } catch (fallbackCause: unknown) {
-            if (active) {
-              setRecentState({
-                series: [],
-                error: `${cause instanceof Error ? cause.message : unknownError}; ${
-                  fallbackCause instanceof Error
-                    ? fallbackCause.message
-                    : unknownError
-                }`,
-              });
-            }
-          }
-        }
-      });
-
-    async function loadPopular() {
-      try {
-        const popularPage = await getPopularSeries(1, popularSize);
-        if (!active) return;
-
-        setDiscoveryState({
-          popular: popularPage.results.slice(0, FEATURED_SIZE),
-          options: makeFilterOptions(popularPage.results),
-          error: null,
-        });
-      } catch (cause: unknown) {
-        if (active) {
-          const detail =
-            cause instanceof Error ? cause.message : unknownError;
-          setDiscoveryState({
-            popular: [],
-            options: [],
-            error: detail,
-          });
-        }
-      }
-    }
-
-    void loadPopular();
-
-    return () => {
-      active = false;
-    };
-  }, [landing, t]);
-
-  useEffect(() => {
     const section = recommendationsSectionRef.current;
     if (!section) return;
 
@@ -360,90 +382,6 @@ function Series({ landing }: { landing?: AnimeLanding }) {
     observer.observe(section);
     return () => observer.disconnect();
   }, []);
-
-  useEffect(() => {
-    if (!recommendationsVisible || seedId === undefined) return;
-    let active = true;
-    const fallback = popularSeries
-      .filter((series) => series.id !== seedId)
-      .slice(0, FEATURED_SIZE)
-      .map((series) => ({ rating: 0, mediaRecommendation: series }));
-
-    getSeriesRecommendations(seedId, 1, FEATURED_SIZE)
-      .then((result) => {
-        const recommendations = result.recommendations.filter(
-          (recommendation) =>
-            recommendation.mediaRecommendation.isAdult !== true,
-        );
-        if (active) {
-          setRecommendationState({
-            seedId,
-            items: recommendations.length > 0 ? recommendations : fallback,
-            error: null,
-          });
-        }
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setRecommendationState({
-            seedId,
-            items: fallback,
-            error: cause instanceof Error ? cause.message : t("unknownError"),
-          });
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [popularSeries, recommendationsVisible, seedId, t]);
-
-  useEffect(() => {
-    if (!catalogKey) return;
-    let active = true;
-    const options = selectedFiltersKey
-      .split(",")
-      .filter(Boolean)
-      .map((selected) => resolveFilterOption(selected, filterOptions))
-      .filter((option): option is SeriesFilterOption => option !== undefined);
-
-    getFilteredSeries(page, pageSize, {
-      genres: options
-        .filter((option) => option.kind === "genre")
-        .map((option) => option.value),
-      tags: options
-        .filter((option) => option.kind === "tag")
-        .map((option) => option.value),
-      ...(landing === "season"
-        ? { season: currentSeason.season, year: currentSeason.year }
-        : {}),
-    })
-      .then((result) => {
-        if (active) setCatalogState({ key: catalogKey, page: result, error: null });
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setCatalogState({
-            key: catalogKey,
-            page: null,
-            error:
-              cause instanceof Error ? cause.message : t("unknownError"),
-          });
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [
-    catalogKey,
-    currentSeason,
-    filterOptions,
-    landing,
-    page,
-    selectedFiltersKey,
-    t,
-  ]);
 
   const totalPages = catalogPage
     ? Math.ceil(catalogPage.total / catalogPage.perPage)

@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.9",
     "dayjs": "^1.11.23",
     "hls.js": "^1.7.5",
     "i18next": "^27.2.12",

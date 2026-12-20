@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "../../navigation";
 import { getLatestChapters, type MangaCategory } from "../../api/manga.api";
@@ -123,61 +124,70 @@ export function RecentMangaPublications({
 }: RecentMangaPublicationsProps) {
   const { t } = useTranslation();
   const { ref, visible } = useNearViewport<HTMLElement>();
-  const [chapters, setChapters] = useState<MangaChapter[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const loadChapters = useCallback(
+    () =>
+      getLatestChapters(
+        mangaId,
+        3,
+        "all",
+        category !== "adult",
+        title,
+      ),
+    [category, mangaId, title],
+  );
+  const query = useQuery({
+    queryKey: ["latest-chapters", mangaId, category, title],
+    queryFn: loadChapters,
+    enabled: visible,
+  });
+  const chapters = useMemo<MangaChapter[] | null>(() => {
+    if (!query.data) return null;
+    return query.data
+      .map((chapter, index) => ({
+        chapter,
+        index,
+        release: latestRelease(chapter, language),
+      }))
+      .sort((left, right) => {
+        const leftDate = left.release?.date
+          ? new Date(left.release.date).getTime()
+          : Number.NaN;
+        const rightDate = right.release?.date
+          ? new Date(right.release.date).getTime()
+          : Number.NaN;
+        if (Number.isNaN(leftDate)) {
+          return Number.isNaN(rightDate) ? left.index - right.index : 1;
+        }
+        if (Number.isNaN(rightDate)) return -1;
+        return rightDate - leftDate;
+      })
+      .slice(0, 3)
+      .map(({ chapter }) => chapter);
+  }, [language, query.data]);
+  const error =
+    query.error instanceof Error
+      ? query.error.message
+      : query.error
+        ? t("unknownError")
+        : null;
 
   useEffect(() => {
-    if (!visible) return;
-    let active = true;
-    getLatestChapters(mangaId, 3, "all", category !== "adult", title)
-      .then((result) => {
-        if (active) {
-          const ordered = result
-            .map((chapter, index) => ({
-              chapter,
-              index,
-              release: latestRelease(chapter, language),
-            }))
-            .sort((left, right) => {
-              const leftDate = left.release?.date
-                ? new Date(left.release.date).getTime()
-                : Number.NaN;
-              const rightDate = right.release?.date
-                ? new Date(right.release.date).getTime()
-                : Number.NaN;
-              if (Number.isNaN(leftDate)) {
-                return Number.isNaN(rightDate) ? left.index - right.index : 1;
-              }
-              if (Number.isNaN(rightDate)) return -1;
-              return rightDate - leftDate;
-            })
-            .slice(0, 3)
-            .map(({ chapter }) => chapter);
-          onLanguagesAvailable?.(
-            mangaId,
-            [
-              ...new Set(
-                ordered.flatMap((chapter) =>
-                  chapter.translations
-                    .map((translation) => translation.language?.trim().toLowerCase())
-                    .filter((value): value is string => Boolean(value)),
-                ),
-              ),
-            ],
-          );
-          setChapters(ordered);
-        }
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setError(cause instanceof Error ? cause.message : t("unknownError"));
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [category, language, mangaId, onLanguagesAvailable, t, title, visible]);
+    if (!chapters) return;
+    onLanguagesAvailable?.(
+      mangaId,
+      [
+        ...new Set(
+          chapters.flatMap((chapter) =>
+            chapter.translations
+              .map((translation) =>
+                translation.language?.trim().toLowerCase(),
+              )
+              .filter((value): value is string => Boolean(value)),
+          ),
+        ),
+      ],
+    );
+  }, [chapters, mangaId, onLanguagesAvailable]);
 
   return (
     <section className={publicationSectionClasses} ref={ref}>
@@ -301,40 +311,39 @@ export function RecentSeriesPublications({
 }: RecentSeriesPublicationsProps) {
   const { t } = useTranslation();
   const { ref, visible } = useNearViewport<HTMLElement>();
-  const [episodes, setEpisodes] = useState<
-    ReturnType<typeof latestEpisodes> | null
-  >(null);
-  const [error, setError] = useState<string | null>(null);
+  const loadEpisodes = useCallback(
+    () => getEpisodePreview(seriesId),
+    [seriesId],
+  );
+  const query = useQuery({
+    queryKey: ["episode-preview", seriesId],
+    queryFn: loadEpisodes,
+    enabled: visible,
+  });
+  const episodes = useMemo(
+    () => (query.data ? latestEpisodes(query.data) : null),
+    [query.data],
+  );
+  const error =
+    query.error instanceof Error
+      ? query.error.message
+      : query.error
+        ? t("unknownError")
+        : null;
 
   useEffect(() => {
-    if (!visible) return;
-    let active = true;
-    getEpisodePreview(seriesId)
-      .then((providers) => {
-        if (active) {
-          const audioTypes = [
-            ...new Set(
-              providers.flatMap((provider) =>
-                (["sub", "dub", "raw"] as const).filter(
-                  (audio) => (provider.episodes?.[audio]?.length ?? 0) > 0,
-                ),
-              ),
-            ),
-          ];
-          onAudioAvailable?.(seriesId, audioTypes);
-          setEpisodes(latestEpisodes(providers));
-        }
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setError(cause instanceof Error ? cause.message : t("unknownError"));
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [onAudioAvailable, seriesId, t, visible]);
+    if (!query.data) return;
+    const audioTypes = [
+      ...new Set(
+        query.data.flatMap((provider) =>
+          (["sub", "dub", "raw"] as const).filter(
+            (audio) => (provider.episodes?.[audio]?.length ?? 0) > 0,
+          ),
+        ),
+      ),
+    ];
+    onAudioAvailable?.(seriesId, audioTypes);
+  }, [onAudioAvailable, query.data, seriesId]);
 
   return (
     <section className={publicationSectionClasses} ref={ref}>

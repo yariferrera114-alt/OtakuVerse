@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "../../navigation";
 import { searchMangas, type MangaCategory } from "../../api/manga.api";
@@ -109,12 +110,8 @@ function SearchBar({
   const searchParams = new URLSearchParams(search);
   const adultAccessConfirmed = useAdultAccess();
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [theme, setTheme] = useState<ThemeId>(getSavedTheme);
-  const [searchState, setSearchState] = useState<SearchState>({
-    results: [],
-    error: null,
-  });
-  const [loading, setLoading] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const language = i18n.resolvedLanguage ?? "en";
   const trimmedQuery = query.trim();
@@ -123,6 +120,80 @@ function SearchBar({
     searchParams.get("type"),
     searchParams.get("returnTo"),
   );
+  const loadSearch = useCallback(async (): Promise<SearchState> => {
+    const tasks: Promise<SearchResult[]>[] = [
+      searchSeries(debouncedQuery, 1, 50).then((page) =>
+        page.results.map((series) => {
+          const title =
+            getSeriesTitle(series, language) ?? `Series ${series.id}`;
+          return {
+            id: `anime-${series.id}`,
+            title,
+            image: series.coverImage?.extraLarge ?? series.coverImage?.large,
+            category: "animeSeries",
+            to: `/animes/${encodeURIComponent(title)}/series/${series.id}`,
+          };
+        }),
+      ),
+      searchMangas(
+        debouncedQuery,
+        1,
+        100,
+        adultAccessConfirmed,
+      ).then((mangas) =>
+        mangas.map((manga) => {
+          const category = manga.is18plus
+            ? "adult"
+            : getMangaCategory(manga);
+          return {
+            id: `manga-${manga._id}`,
+            title: manga.title,
+            image: manga.thumbnail,
+            category:
+              category === "adult" ? "adultCategory" : category,
+            to: `/${encodeURIComponent(manga.slug ?? manga._id)}/details/${encodeURIComponent(manga._id)}?type=${category}`,
+          };
+        }),
+      ),
+    ];
+    const resultsBySource: SearchResult[][] = tasks.map(() => []);
+    const errors: string[] = [];
+    await Promise.all(
+      tasks.map(async (task, index) => {
+        try {
+          resultsBySource[index] = await task;
+        } catch (cause) {
+          errors.push(errorMessage(cause, t("unknownError")));
+        }
+      }),
+    );
+    return {
+      results: resultsBySource.flat(),
+      error:
+        errors.length > 0
+          ? t("searchPartialError", { detail: errors.join("; ") })
+          : null,
+    };
+  }, [adultAccessConfirmed, debouncedQuery, language, t]);
+  const searchQuery = useQuery({
+    queryKey: [
+      "global-search",
+      debouncedQuery,
+      adultAccessConfirmed,
+      language,
+    ],
+    queryFn: loadSearch,
+    enabled: debouncedQuery.length >= 2,
+  });
+  const searchState = useMemo<SearchState>(
+    () => ({
+      results: searchQuery.data?.results ?? [],
+      error: searchQuery.data?.error ?? null,
+    }),
+    [searchQuery.data],
+  );
+  const loading =
+    searchQuery.isFetching || trimmedQuery !== debouncedQuery;
 
   const openSearchDialog = () => {
     dialogRef.current?.showModal();
@@ -138,74 +209,12 @@ function SearchBar({
   }, [theme]);
 
   useEffect(() => {
-    if (trimmedQuery.length < 2) return;
-
-    let active = true;
-    const timer = window.setTimeout(() => {
-      setLoading(true);
-      setSearchState({ results: [], error: null });
-
-      const tasks: Promise<SearchResult[]>[] = [
-        searchSeries(trimmedQuery, 1, 50).then((page) =>
-          page.results.map((series) => {
-            const title =
-              getSeriesTitle(series, language) ?? `Series ${series.id}`;
-            return {
-              id: `anime-${series.id}`,
-              title,
-              image: series.coverImage?.extraLarge ?? series.coverImage?.large,
-              category: "animeSeries",
-              to: `/animes/${encodeURIComponent(title)}/series/${series.id}`,
-            };
-          }),
-        ),
-        searchMangas(trimmedQuery, 1, 100, adultAccessConfirmed).then((mangas) =>
-          mangas.map((manga) => {
-            const category = manga.is18plus
-              ? "adult"
-              : getMangaCategory(manga);
-            return {
-              id: `manga-${manga._id}`,
-              title: manga.title,
-              image: manga.thumbnail,
-              category:
-                category === "adult" ? "adultCategory" : category,
-              to: `/${encodeURIComponent(manga.slug ?? manga._id)}/details/${encodeURIComponent(manga._id)}?type=${category}`,
-            };
-          }),
-        ),
-      ];
-
-      const resultsBySource: SearchResult[][] = tasks.map(() => []);
-      const errors: string[] = [];
-      void Promise.all(
-        tasks.map(async (task, index) => {
-          try {
-            resultsBySource[index] = await task;
-          } catch (cause) {
-            errors.push(errorMessage(cause, t("unknownError")));
-          }
-
-          if (active) {
-            setSearchState({
-              results: resultsBySource.flat(),
-              error:
-                errors.length > 0
-                  ? t("searchPartialError", { detail: errors.join("; ") })
-                  : null,
-            });
-          }
-        }),
-      ).then(() => {
-        if (active) setLoading(false);
-      });
-    }, 300);
-
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [adultAccessConfirmed, language, t, trimmedQuery]);
+    const timer = window.setTimeout(
+      () => setDebouncedQuery(trimmedQuery),
+      300,
+    );
+    return () => window.clearTimeout(timer);
+  }, [trimmedQuery]);
 
   return (
     <div className="aetheria-topbar border-b border-white/10 px-6 py-3 max-[760px]:px-3 max-[760px]:[width:100%] max-[760px]:[max-width:100%] max-[760px]:[min-width:0] [display:flex] [align-items:center] [gap:0.9rem] max-[1150px]:[flex-wrap:wrap] max-[760px]:[display:grid] max-[760px]:[grid-template-columns:minmax(0,_1fr)_2.5rem] max-[760px]:[grid-template-areas:'title_menu'_'search_search'_'settings_settings'] max-[760px]:[gap:0.65rem] max-[360px]:[gap:0.4rem]">
@@ -235,9 +244,11 @@ function SearchBar({
       <div className="aetheria-topbar__page-title hidden min-w-0 flex-row items-center gap-2 max-[760px]:[grid-area:title] max-[760px]:[display:flex]">
         <img
           className="h-9 w-9 shrink-0 object-contain"
-          src="/otakuverse-mark.png"
+          src="/otakuverse-mark.webp"
           alt=""
           aria-hidden="true"
+          width={72}
+          height={54}
         />
         <div className="flex min-w-0 flex-col">
           <span className="truncate text-xs font-semibold tracking-wide text-[var(--app-muted)]">
@@ -388,8 +399,6 @@ function SearchBar({
                 placeholder={t("searchPlaceholder")}
                 onChange={(event) => {
                   setQuery(event.target.value);
-                  setLoading(false);
-                  setSearchState({ results: [], error: null });
                 }}
               />
             </label>

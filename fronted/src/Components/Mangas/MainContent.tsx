@@ -1,20 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "../../navigation";
+import type { MangaCategory } from "../../api/manga.api";
+import type { Manga } from "../../interfaces/manga.interface";
 import {
-  getMangaCatalogPage,
-  getMangaTags,
-  getLatestMangas,
-  getPopularMangas,
-  getRecommendedMangas,
-  searchMangas,
-  type MangaCategory,
-  type MangaCatalogPage,
-} from "../../api/manga.api";
-import type {
-  Manga,
-  MangaGenre,
-} from "../../interfaces/manga.interface";
+  useMangaCatalogQuery,
+  useUnifiedMangaOverview,
+} from "../../query/content";
 import Carousel from "../Commun/Carousel";
 import ComingSoonSection from "../Commun/ComingSoonSection";
 import { MediaGridSkeleton } from "../Commun/LoadingSkeleton";
@@ -173,28 +165,10 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
   const language = i18n.resolvedLanguage ?? "en";
   const category = routeType;
 
-  const [popularState, setPopularState] = useState<{
-    category: MangaCategory;
-    mangas: Manga[];
-    error: string | null;
-  } | null>(null);
-  const [recommendationsState, setRecommendationsState] = useState<{
-    category: MangaCategory;
-    mangas: Manga[];
-    error: string | null;
-  } | null>(null);
-  const [latestState, setLatestState] = useState<{
-    category: MangaCategory;
-    mangas: Manga[];
-    error: string | null;
-  } | null>(null);
-  const [linkedSearchState, setLinkedSearchState] = useState<{
-    query: string;
-    mangas: Manga[];
-    error: string | null;
-  } | null>(null);
-  const [tags, setTags] = useState<MangaGenre[]>([]);
-  const [tagsError, setTagsError] = useState<string | null>(null);
+  const overviewQuery = useUnifiedMangaOverview(category);
+  const overview = overviewQuery.data;
+  const tags = overview.tags;
+  const tagsError = overview.errors.tags ?? null;
   const [catalogCategory, setCatalogCategory] = useState<MangaCategory | null>(
     linkedSearchQuery ? category : null,
   );
@@ -208,72 +182,63 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
     Record<string, string[]>
   >({});
   const [page, setPage] = useState(1);
-  const [catalogState, setCatalogState] = useState<{
-    key: string;
-    page: MangaCatalogPage | null;
-    error: string | null;
-  } | null>(null);
   const showCatalog =
     category !== null &&
     (catalogCategory === category || Boolean(linkedSearchQuery));
-  const selectedTagIds = selectedGenreKeys.flatMap((genreKey) => {
-    if (genreKey.startsWith("tag:")) return [genreKey.slice(4)];
-    const featuredGenre = featuredGenres.find((genre) => genre.id === genreKey);
-    if (!featuredGenre) return [];
-    const tag = tags.find((item) =>
-      featuredGenre.aliases.some(
-        (alias) =>
-          normalizeGenre(item.name ?? item.tag ?? "") === normalizeGenre(alias),
-      ),
-    );
-    return tag?.id_tags ? [tag.id_tags] : [];
+  const selectedTagIds = useMemo(
+    () =>
+      selectedGenreKeys.flatMap((genreKey) => {
+        if (genreKey.startsWith("tag:")) return [genreKey.slice(4)];
+        const featuredGenre = featuredGenres.find(
+          (genre) => genre.id === genreKey,
+        );
+        if (!featuredGenre) return [];
+        const tag = tags.find((item) =>
+          featuredGenre.aliases.some(
+            (alias) =>
+              normalizeGenre(item.name ?? item.tag ?? "") ===
+              normalizeGenre(alias),
+          ),
+        );
+        return tag?.id_tags ? [tag.id_tags] : [];
+      }),
+    [selectedGenreKeys, tags],
+  );
+  const catalogQuery = useMangaCatalogQuery({
+    category,
+    page,
+    limit: pageSize,
+    tagIds: selectedTagIds,
+    search: linkedSearchQuery,
+    enabled: showCatalog,
   });
-  const selectedTagsKey = [...new Set(selectedTagIds)].join(",");
-  const popularMangas =
-    category && popularState?.category === category
-      ? popularState.mangas
-      : [];
-  const popularError =
-    category && popularState?.category === category
-      ? popularState.error
+  const catalogData = useMemo(() => {
+    if (!catalogQuery.data) return { mangas: [] as Manga[], page: null };
+    if (catalogQuery.data.kind === "search") {
+      return { mangas: catalogQuery.data.mangas, page: null };
+    }
+    return {
+      mangas: catalogQuery.data.page.mangas,
+      page: catalogQuery.data.page,
+    };
+  }, [catalogQuery.data]);
+  const popularMangas = overview.popular;
+  const popularError = overview.errors.popular ?? null;
+  const popularLoading = overviewQuery.isPending;
+  const recommendedMangas = overview.recommended;
+  const recommendationsError = overview.errors.recommended ?? null;
+  const recommendationsLoading = overviewQuery.isPending;
+  const recentMangas = overview.latest;
+  const latestError = overview.errors.latest ?? null;
+  const latestLoading = overviewQuery.isPending;
+  const catalogPage = catalogData.page;
+  const catalogError =
+    catalogQuery.error instanceof Error
+      ? catalogQuery.error.message
       : null;
-  const popularLoading = category !== null && popularState?.category !== category;
-  const recommendedMangas =
-    category && recommendationsState?.category === category
-      ? recommendationsState.mangas
-      : [];
-  const recommendationsError =
-    category && recommendationsState?.category === category
-      ? recommendationsState.error
-      : null;
-  const recommendationsLoading =
-    category !== null && recommendationsState?.category !== category;
-  const recentMangas =
-    category && latestState?.category === category ? latestState.mangas : [];
-  const latestError =
-    category && latestState?.category === category ? latestState.error : null;
-  const latestLoading = category !== null && latestState?.category !== category;
-  const catalogKey =
-    category && showCatalog
-      ? `${category}:${page}:${selectedGenreKeys.join(",")}`
-      : null;
-  const catalogPage =
-    catalogKey && catalogState?.key === catalogKey ? catalogState.page : null;
-  const catalogError = linkedSearchQuery
-    ? linkedSearchState?.query === linkedSearchQuery
-      ? linkedSearchState.error
-      : null
-    : catalogKey && catalogState?.key === catalogKey
-      ? catalogState.error
-      : null;
-  const catalogLoading = linkedSearchQuery
-    ? linkedSearchState?.query !== linkedSearchQuery
-    : catalogKey !== null && catalogState?.key !== catalogKey;
-  const catalogMangas = linkedSearchQuery
-    ? linkedSearchState?.query === linkedSearchQuery
-      ? linkedSearchState.mangas
-      : []
-    : catalogPage?.mangas ?? [];
+  const catalogLoading =
+    catalogQuery.isPending || catalogQuery.isFetching;
+  const catalogMangas = catalogData.mangas;
   const reportAvailableLanguages = useCallback(
     (mangaId: string, languages: string[]) => {
       setAvailableLanguagesById((current) => {
@@ -290,140 +255,6 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
     },
     [],
   );
-
-  useEffect(() => {
-    if (!linkedSearchQuery || !category) return;
-    let active = true;
-    searchMangas(linkedSearchQuery, 1, pageSize)
-      .then((mangas) => {
-        if (active) {
-          setLinkedSearchState({
-            query: linkedSearchQuery,
-            mangas,
-            error: null,
-          });
-        }
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setLinkedSearchState({
-            query: linkedSearchQuery,
-            mangas: [],
-            error: cause instanceof Error ? cause.message : t("unknownError"),
-          });
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [category, linkedSearchQuery, t]);
-
-  useEffect(() => {
-    let active = true;
-    getMangaTags()
-      .then((result) => {
-        if (active) setTags(result);
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setTagsError(
-            cause instanceof Error ? cause.message : t("unknownError"),
-          );
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [t]);
-
-  useEffect(() => {
-    if (!category) return;
-    let active = true;
-
-    getPopularMangas(category, 12)
-      .then((result) => {
-        if (active) {
-          setPopularState({ category, mangas: result, error: null });
-        }
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setPopularState({
-            category,
-            mangas: [],
-            error: cause instanceof Error ? cause.message : t("unknownError"),
-          });
-        }
-      });
-
-    getRecommendedMangas(category, 12)
-      .then((result) => {
-        if (active) {
-          setRecommendationsState({
-            category,
-            mangas: result,
-            error: null,
-          });
-        }
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setRecommendationsState({
-            category,
-            mangas: [],
-            error: cause instanceof Error ? cause.message : t("unknownError"),
-          });
-        }
-      });
-
-    getLatestMangas(1, 30, category)
-      .then((result) => {
-        if (active) setLatestState({ category, mangas: result, error: null });
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setLatestState({
-            category,
-            mangas: [],
-            error: cause instanceof Error ? cause.message : t("unknownError"),
-          });
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [category, t]);
-
-  useEffect(() => {
-    if (!catalogKey || !category) return;
-    let active = true;
-
-    getMangaCatalogPage(
-      category,
-      page,
-      pageSize,
-      selectedTagsKey ? selectedTagsKey.split(",") : [],
-    )
-      .then((result) => {
-        if (active) setCatalogState({ key: catalogKey, page: result, error: null });
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setCatalogState({
-            key: catalogKey,
-            page: null,
-            error: cause instanceof Error ? cause.message : t("unknownError"),
-          });
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [catalogKey, category, page, selectedTagsKey, t]);
 
   if (!category) {
     return (

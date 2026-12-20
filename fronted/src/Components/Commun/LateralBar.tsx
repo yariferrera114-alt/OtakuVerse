@@ -69,9 +69,11 @@ function LateralBar({
         >
           <img
             className="app-brand__mark [width:2.7rem] [height:2.2rem] [flex:0_0_auto] [object-fit:contain]"
-            src="/otakuverse-mark.png"
+            src="/otakuverse-mark.webp"
             alt=""
             aria-hidden="true"
+            width={88}
+            height={68}
           />
           <span className={open ? "" : "sr-only"}>OtakuVerse</span>
         </Link>

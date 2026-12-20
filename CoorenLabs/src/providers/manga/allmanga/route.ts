@@ -20,12 +20,31 @@ export const allmangaRoutes = new Elysia({ prefix: "/allmanga" })
   .get(
     "/search",
     ({ query, set }) =>
-      respond(set, () => allmanga.parseSearch(required(query.q, "q"), num(query.page, 1))),
+      respond(set, () =>
+        allmanga.parseSearch(
+          required(query.q, "q"),
+          num(query.page, 1),
+          {
+            ...(query.countryOrigin ? { countryOrigin: query.countryOrigin } : {}),
+          },
+          query.allowAdult === "true",
+        ),
+      ),
     doc("AllManga Search"),
   )
   .get(
     "/latest",
-    ({ query, set }) => respond(set, () => allmanga.parseSearch("", num(query.page, 1))),
+    ({ query, set }) =>
+      respond(set, () =>
+        allmanga.parseSearch(
+          "",
+          num(query.page, 1),
+          {
+            ...(query.countryOrigin ? { countryOrigin: query.countryOrigin } : {}),
+          },
+          query.allowAdult === "true",
+        ),
+      ),
     doc("AllManga Latest Updates"),
   )
   .get(

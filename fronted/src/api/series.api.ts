@@ -333,9 +333,50 @@ export async function getChapters(
     const episodesPath = preferredProvider
       ? `/anime/anivexa/episodes/${preferredProvider}/${encodeURIComponent(id)}?map=false`
       : `/anime/anivexa/episodes/${encodeURIComponent(id)}`;
-    const response = await request<SeriesEpisodesResponse>(episodesPath, 30_000);
-    return normalizeEpisodeProviders(response);
+    let response: SeriesEpisodesResponse;
+    try {
+      response = await request<SeriesEpisodesResponse>(episodesPath, 30_000);
+    } catch (cause) {
+      const detail = await getSeriesDetails(id);
+      const count = detail.episodes;
+      if (!count) throw cause;
+      return createEpisodeFallback(id, count);
+    }
+    const providers = normalizeEpisodeProviders(response);
+    if (
+      providers.some((provider) =>
+        Object.values(provider.episodes ?? {}).some(
+          (episodes) => (episodes?.length ?? 0) > 0,
+        ),
+      )
+    ) {
+      return providers;
+    }
+
+    const detail = await getSeriesDetails(id);
+    const count = detail.episodes;
+    if (!count) return providers;
+    return createEpisodeFallback(id, count);
   });
+}
+
+function createEpisodeFallback(
+  id: number | string,
+  count: number,
+): SeriesEpisodeProvider[] {
+  const episodes = Array.from({ length: Math.floor(count) }, (_, index) => ({
+    id: `watch/all/${String(id)}/all/${index + 1}`,
+    audio: "sub" as const,
+    number: index + 1,
+    title: `Episode ${index + 1}`,
+  }));
+  return [
+    {
+      name: "reanime",
+      meta: { id, source: "AniList episode count" },
+      episodes: { sub: episodes },
+    },
+  ];
 }
 
 export async function getEpisodePreview(

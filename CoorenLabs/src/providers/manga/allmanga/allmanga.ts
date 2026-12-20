@@ -146,19 +146,25 @@ async function parsePopular(page = 1, size = 20, period = "daily") {
   };
 }
 
-async function parseSearch(query: string, page = 1, filters: Record<string, unknown> = {}) {
+async function parseSearch(
+  query: string,
+  page = 1,
+  filters: Record<string, unknown> = {},
+  allowAdult = false,
+) {
+  const { countryOrigin, ...searchFilters } = filters;
   const { mangas } = await gql("search", {
     search: {
       isManga: true,
-      allowAdult: false,
+      allowAdult,
       allowUnknown: false,
-      ...filters,
+      ...searchFilters,
       ...(query && { query }),
     },
     limit: 26,
     page,
     translationType: "sub",
-    countryOrigin: "ALL",
+    countryOrigin: countryOrigin ?? "ALL",
   });
   return {
     provider: LABEL,

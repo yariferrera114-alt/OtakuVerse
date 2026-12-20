@@ -46,6 +46,7 @@ interface AllMangaCard {
   score?: number | null;
   availableChapters?: { sub?: number; raw?: number };
   genres?: string[];
+  countryOrigin?: string;
 }
 
 interface AllMangaList {
@@ -114,7 +115,17 @@ function allMangaCardToManga(card: AllMangaCard): Manga {
     title: card.englishTitle || card.title,
     thumbnail: card.cover ?? undefined,
     stars: card.score ?? undefined,
-    originalLanguage: undefined,
+    originalLanguage:
+      card.countryOrigin === "JP"
+        ? "ja"
+        : card.countryOrigin === "KR"
+          ? "ko"
+          : card.countryOrigin === "CN"
+            ? "zh"
+            : card.countryOrigin === "EN"
+              ? "en"
+              : undefined,
+    genres: card.genres?.map((name) => ({ name, tag: name })),
     title_alter: [card.title, card.nativeTitle].filter(
       (title): title is string => Boolean(title && title !== card.englishTitle),
     ),
@@ -199,6 +210,31 @@ async function getAllMangaLatest(page: number, limit: number) {
       .slice(0, limit),
     total: result.total,
   };
+}
+
+async function getAllMangaAdultPage(
+  category: AdultMangaCategory,
+  page: number,
+  limit: number,
+): Promise<Manga[]> {
+  const countryOrigins: Partial<Record<MangaCategory, string>> = {
+    manga: "JP",
+    manhwa: "KR",
+    manhua: "CN",
+    comics: "EN",
+  };
+  const params = new URLSearchParams({
+    page: String(page),
+    allowAdult: "true",
+  });
+  if (category !== "all") params.set("countryOrigin", countryOrigins[category]!);
+  const result = await request<AllMangaList>(
+    `/manga/allmanga/latest?${params}`,
+  );
+  return result.results
+    .map(allMangaCardToManga)
+    .filter((manga) => manga.is18plus === true)
+    .slice(0, limit);
 }
 
 async function searchAllManga(query: string, page: number, limit: number) {
@@ -485,12 +521,14 @@ export async function searchMangas(
   page = 1,
   limit = 24,
   includeAdult = false,
+  type?: MangaCategory,
 ): Promise<Manga[]> {
   const params = new URLSearchParams({
     q: query,
     page: String(page),
     limit: String(limit),
   });
+  if (type) params.set("type", type);
   try {
     const result = await request<MangaList>(`/manga/mangaball/search?${params}`);
     return result.data.filter((manga) => includeAdult || isGeneralTitle(manga));
@@ -707,16 +745,31 @@ function mangaProviderChapterGroups(
 export async function getMangaFormatChapters(
   titleVariants: string[],
   preferredLanguage = "es",
+  category: "lightNovels" | "webtoons" = "webtoons",
+  chapterCount?: number | null,
 ): Promise<MangaProviderChapterSearch> {
   const queries = [...new Set(titleVariants.map((title) => title.trim()).filter(Boolean))];
   if (queries.length === 0) {
     return { chapters: [], errors: [], allProvidersFailed: false };
   }
 
+  if (category === "lightNovels") {
+    const count = Math.max(0, Math.floor(chapterCount ?? 0));
+    return {
+      chapters: Array.from({ length: count }, (_, index) => ({
+        number: index + 1,
+        title: `Chapter ${index + 1}`,
+        sources: [],
+      })),
+      errors: [],
+      allProvidersFailed: false,
+    };
+  }
+
   const loadMangaBall = async () => {
     const match = await findProviderTitle(
       queries,
-      (query) => searchMangas(query, 1, 10),
+      (query) => searchMangas(query, 1, 10, false, "manhwa"),
       (manga) => [manga.title, ...(manga.title_alter ?? [])],
     );
     if (!match) return [];
@@ -764,7 +817,11 @@ export async function getMangaFormatChapters(
     const match = await findProviderTitle(
       queries,
       async (query) => {
-        const params = new URLSearchParams({ q: query, page: "1" });
+        const params = new URLSearchParams({
+          q: query,
+          page: "1",
+          countryOrigin: "KR",
+        });
         const result = await request<SearchResult>(
           `/manga/allmanga/search?${params}`,
         );
@@ -789,113 +846,12 @@ export async function getMangaFormatChapters(
     }));
   };
 
-  const loadAtsu = async () => {
-    interface SearchResult {
-      results: { id: string | number; title: string }[];
-    }
-    const match = await findProviderTitle(
-      queries,
-      async (query) => {
-        const params = new URLSearchParams({ q: query });
-        const result = await request<SearchResult>(`/manga/atsu/search?${params}`);
-        return result.results ?? [];
-      },
-      (entry) => [entry.title],
-    );
-    if (!match) return [];
-    const mangaId = String(match.id);
-    const detail = await request<{
-      chapters: { id: string; number?: number; title?: string; createdAt?: string }[];
-    }>(`/manga/atsu/detail/${encodeURIComponent(mangaId)}`);
-    return (detail.chapters ?? []).map((chapter) => ({
-      number: numericChapter(chapter.number),
-      title: chapter.title ?? `Chapter ${chapter.number ?? ""}`.trim(),
-      source: {
-        provider: "atsu" as const,
-        mangaId,
-        chapterId: chapter.id,
-        number: numericChapter(chapter.number),
-        date: chapter.createdAt,
-      },
-    }));
-  };
-
-  const loadMangaPill = async () => {
-    interface SearchEntry {
-      id: string;
-      title: string;
-      altTitle?: string | null;
-    }
-    const match = await findProviderTitle(
-      queries,
-      (query) => {
-        const params = new URLSearchParams({ q: query });
-        return request<SearchEntry[]>(`/manga/mangapill/search?${params}`);
-      },
-      (entry) => [entry.title, entry.altTitle ?? ""],
-    );
-    if (!match) return [];
-    const detail = await request<{
-      chapters: { id: string; number?: number | null; title?: string }[];
-    }>(`/manga/mangapill/detail/${encodeURIComponent(match.id)}`);
-    return (detail.chapters ?? []).map((chapter) => ({
-      number: numericChapter(chapter.number),
-      title: chapter.title ?? `Chapter ${chapter.number ?? ""}`.trim(),
-      source: {
-        provider: "mangapill" as const,
-        mangaId: match.id,
-        chapterId: chapter.id,
-        number: numericChapter(chapter.number),
-      },
-    }));
-  };
-
-  const loadFlameComics = async () => {
-    interface SearchEntry {
-      id: string;
-      title: string;
-    }
-    const match = await findProviderTitle(
-      queries,
-      (query) => {
-        const params = new URLSearchParams({ q: query });
-        return request<SearchEntry[]>(`/manga/flamecomics/search?${params}`);
-      },
-      (entry) => [entry.title],
-    );
-    if (!match) return [];
-    const detail = await request<{
-      chapters: {
-        id: string;
-        number?: number;
-        title?: string | null;
-        token: string;
-        releaseDate?: string | null;
-      }[];
-    }>(`/manga/flamecomics/detail/${encodeURIComponent(match.id)}`);
-    return (detail.chapters ?? []).map((chapter) => ({
-      number: numericChapter(chapter.number),
-      title: chapter.title ?? `Chapter ${chapter.number ?? ""}`.trim(),
-      source: {
-        provider: "flamecomics" as const,
-        mangaId: match.id,
-        chapterId: chapter.id,
-        number: numericChapter(chapter.number),
-        token: chapter.token,
-        date: chapter.releaseDate ?? undefined,
-      },
-    }));
-  };
-
   const providers: [
     MangaChapterProviderName,
     () => Promise<{ number?: number; title: string; source: MangaProviderChapterSource }[]>,
   ][] = [
     ["mangaball", loadMangaBall],
     ["allmanga", loadAllManga],
-    ["atsu", loadAtsu],
-    ["mangapill", loadMangaPill],
-    ["flamecomics", loadFlameComics],
   ];
   const results = await Promise.allSettled(providers.map(([, load]) => load()));
   const chapters: { number?: number; title: string; source: MangaProviderChapterSource }[] = [];
@@ -1020,9 +976,23 @@ export async function getAdultMangas(
       limit: "100",
       ...(type ? { type } : {}),
     });
-    const result = await request<MangaList>(
-      `/manga/mangaball/recommendation?${params}`,
-    );
+    let result: MangaList;
+    try {
+      result = await request<MangaList>(
+        `/manga/mangaball/recommendation?${params}`,
+      );
+    } catch (primaryCause) {
+      try {
+        const fallback = await getAllMangaAdultPage(category, 1, limit);
+        if (fallback.length > 0) return fallback;
+      } catch (fallbackCause) {
+        throw new Error(
+          `Adult recommendations are unavailable. Mangaball: ${describeFailure(primaryCause)}. AllManga: ${describeFailure(fallbackCause)}`,
+          { cause: fallbackCause },
+        );
+      }
+      throw primaryCause;
+    }
     return uniqueMangas(
       result.data.filter(
         (manga) =>
@@ -1033,6 +1003,7 @@ export async function getAdultMangas(
   const titles: Manga[] = [];
   const seen = new Set<string>();
   let totalPages = Number.POSITIVE_INFINITY;
+  let primaryError: unknown;
   for (
     let page = 1;
     titles.length < limit &&
@@ -1049,7 +1020,13 @@ export async function getAdultMangas(
       feed === "popular"
         ? `/manga/mangaball/popular?${params}`
         : `/manga/mangaball/latest?${params}`;
-    const result = await request<MangaList>(path);
+    let result: MangaList;
+    try {
+      result = await request<MangaList>(path);
+    } catch (cause) {
+      primaryError = cause;
+      break;
+    }
     for (const manga of result.data) {
       if (
         manga.is18plus === true &&
@@ -1065,6 +1042,25 @@ export async function getAdultMangas(
       totalPages = page;
     } else if (Number.isFinite(reportedPages) && reportedPages >= page) {
       totalPages = reportedPages;
+    }
+  }
+  if (titles.length < limit) {
+    try {
+      const fallback = await getAllMangaAdultPage(category, 1, limit);
+      for (const manga of fallback) {
+        if (!seen.has(manga._id)) {
+          seen.add(manga._id);
+          titles.push(manga);
+        }
+      }
+    } catch (fallbackCause) {
+      if (primaryError) {
+        throw new Error(
+          `Adult titles are unavailable. Mangaball: ${describeFailure(primaryError)}. AllManga: ${describeFailure(fallbackCause)}`,
+          { cause: fallbackCause },
+        );
+      }
+      throw fallbackCause;
     }
   }
   const uniqueTitles = titles;
@@ -1131,7 +1127,13 @@ export async function getAdultMangaCatalog(
     }
     const pending = request<MangaList>(
       `${path}?${params}`,
-    ).then((result) => {
+    ).catch(async () => {
+      const fallback = await getAllMangaAdultPage(category, page, 100);
+      return {
+        data: fallback,
+        pagination: { page, total_pages: page },
+      };
+    }).then((result) => {
       let newSourceTitles = 0;
       for (const manga of result.data) {
         if (!catalogCache.sourceIds.has(manga._id)) {

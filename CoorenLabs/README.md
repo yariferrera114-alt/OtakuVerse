@@ -70,6 +70,24 @@ bun run dev
 bun run start
 ```
 
+### Cloudflare Workers
+
+The repository includes a Worker entrypoint and Wrangler configuration. Install
+the project dependencies, authenticate Wrangler, and deploy:
+
+```bash
+npm install
+npx wrangler login
+npm run deploy:worker
+```
+
+The deployed Worker is available at
+`https://otakuverse-cooren.yariferrera114.workers.dev`. Use
+`npm run dev:worker` for a local Worker server and `npm run check:worker` to
+build the Worker without deploying it. The Worker uses Cloudflare's
+`nodejs_compat` runtime and disables Elysia's AOT compiler because Workers
+cannot generate code from strings.
+
 ### Docker
 
 ```bash

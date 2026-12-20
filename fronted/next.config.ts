@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "s4.anilist.co" },
+      { protocol: "https", hostname: "otakuverse-cooren.yariferrera114.workers.dev" },
       { protocol: "https", hostname: "otakuverse-8jej.onrender.com" },
       { protocol: "https", hostname: "artworks.thetvdb.com" },
     ],

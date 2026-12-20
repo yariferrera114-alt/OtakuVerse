@@ -49,7 +49,8 @@ async function createStore(): Promise<Store | null> {
     Logger.warn("[Cache] Redis caching needs the Bun runtime; running without cache");
     return null;
   }
-  const { RedisClient } = await import("bun");
+  const bunSpecifier = "bun";
+  const { RedisClient } = await import(bunSpecifier);
   const client = new RedisClient(url, {
     autoReconnect: true,
     connectionTimeout: 5_000,

@@ -11,7 +11,7 @@ npm run dev
 ```
 
 Set `NEXT_PUBLIC_API_URL` to the backend's public base URL, for example
-`https://otakuverse-8jej.onrender.com`. Set `NEXT_PUBLIC_SITE_URL` to the
+`https://otakuverse-cooren.yariferrera114.workers.dev`. Set `NEXT_PUBLIC_SITE_URL` to the
 canonical frontend URL for metadata and sitemap generation. Existing
 `VITE_API_URL` configuration is still accepted during migration.
 

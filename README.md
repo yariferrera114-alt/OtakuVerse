@@ -109,9 +109,16 @@ Connect the repository to Netlify and configure the site with:
 The repository pins `@netlify/plugin-nextjs` in `netlify.toml` so Netlify
 processes the Next.js build and serves the App Router and dynamic routes.
 Set `NEXT_PUBLIC_API_URL` to the public HTTPS URL of the deployed CoorenLabs
-API. Set `NEXT_PUBLIC_SITE_URL` to the canonical frontend URL if using a custom
+API. The repository defaults to
+`https://otakuverse-cooren.yariferrera114.workers.dev`, and `netlify.toml`
+sets this URL for Netlify builds. Set `NEXT_PUBLIC_SITE_URL` to the canonical frontend URL if using a custom
 domain. `.github/workflows/ci.yml` runs lint, typecheck, and build checks but
 does not deploy a second, incompatible static copy to GitHub Pages.
+
+The CoorenLabs API is deployed as a Cloudflare Worker from `CoorenLabs/`.
+Run `npm run deploy:worker` there after `npx wrangler login`. The Worker entry
+uses Cloudflare's `nodejs_compat` runtime and derives `SERVER_ORIGIN` from the
+incoming request when no explicit value is configured.
 
 ## SEO and indexing
 

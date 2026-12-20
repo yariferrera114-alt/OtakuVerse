@@ -7,6 +7,7 @@
 [build.environment]
   # Next.js 16 requires Node.js >= 20.9; 22 matches the repository's existing CI workflow.
   NODE_VERSION = "22"
+  NEXT_PUBLIC_API_URL = "https://otakuverse-cooren.yariferrera114.workers.dev"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"

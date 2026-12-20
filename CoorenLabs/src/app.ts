@@ -4,7 +4,7 @@ import { Elysia } from "elysia";
 import { CORS_CREDENTIALS, CORS_ORIGIN, NODE_ENV, validateConfig } from "./core/config";
 import { mappingRoutes } from "./core/mappingRoutes";
 import { proxyRoutes } from "./core/proxyRoutes";
-import { isNode } from "./core/runtime";
+import { isCloudflare, isNode } from "./core/runtime";
 import { animeRoutes } from "./providers/anime/route";
 import { mangaRoutes } from "./providers/manga/route";
 import { metaRoutes } from "./providers/meta/route";
@@ -33,7 +33,11 @@ validateConfig();
 
 const adapter = isNode ? (await import("@elysiajs/node")).node() : undefined;
 
-const app = new Elysia({ adapter, serve: { idleTimeout: 120 } })
+const app = new Elysia({
+  adapter,
+  aot: !isCloudflare,
+  serve: { idleTimeout: 120 },
+})
   .use(
     cors({
       origin: CORS_ORIGIN === "*" ? true : CORS_ORIGIN.split(","),

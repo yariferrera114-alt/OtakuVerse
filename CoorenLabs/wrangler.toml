@@ -1,0 +1,11 @@
+name = "otakuverse-cooren"
+main = "src/cloudflare.ts"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[vars]
+NODE_ENV = "production"
+LOG_LEVEL = "info"
+CORS_ORIGIN = "*"
+CORS_CREDENTIALS = "false"

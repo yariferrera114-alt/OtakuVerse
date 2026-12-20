@@ -20,6 +20,8 @@ const generatedSitemapPattern = /^sitemap-(?:anime|manga|manhwa|manhua|comics|no
 
 class SitemapApiError extends Error {}
 
+const DEFAULT_API_URL = "https://otakuverse-cooren.yariferrera114.workers.dev";
+
 function readApiUrl() {
   let apiUrl = "";
   for (const file of [".env", ".env.local", ".env.production", ".env.production.local"]) {
@@ -38,7 +40,8 @@ function readApiUrl() {
   return (
     process.env.NEXT_PUBLIC_API_URL?.trim() ||
     process.env.VITE_API_URL?.trim() ||
-    apiUrl
+    apiUrl ||
+    DEFAULT_API_URL
   )
     .trim()
     .replace(/\/$/, "");

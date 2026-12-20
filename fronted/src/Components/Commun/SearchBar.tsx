@@ -136,12 +136,7 @@ function SearchBar({
           };
         }),
       ),
-      searchMangas(
-        debouncedQuery,
-        1,
-        100,
-        adultAccessConfirmed,
-      ).then((mangas) =>
+      searchMangas(debouncedQuery, 1, 100).then((mangas) =>
         mangas.map((manga) => {
           const category = manga.is18plus
             ? "adult"
@@ -175,7 +170,7 @@ function SearchBar({
           ? t("searchPartialError", { detail: errors.join("; ") })
           : null,
     };
-  }, [adultAccessConfirmed, debouncedQuery, language, t]);
+  }, [debouncedQuery, language, t]);
   const searchQuery = useQuery({
     queryKey: [
       "global-search",

@@ -75,8 +75,8 @@ function MangaFormatChapterPreview({
 
   const language = i18n.resolvedLanguage ?? i18n.language;
   const loadChapters = useCallback(
-    () => getMangaFormatChapters([item.title], language, category),
-    [category, item.title, language],
+    () => getMangaFormatChapters([item.title], language),
+    [item.title, language],
   );
   const query = useQuery({
     queryKey: ["manga-format-chapters", category, item.title, language],

@@ -70,7 +70,7 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
     set({ loading: true, error: null });
     try {
       const mangas = query.trim()
-        ? await searchMangas(query, page, pageSize, false, tipo)
+        ? await searchMangas(query, page, pageSize, tipo)
         : await getBrowseMangas(tipo, page, pageSize);
       if (requestId !== listRequestId) return;
       set({ mangaList: mangas });

@@ -139,7 +139,7 @@ function MangaFormatDetails({ category }: { category: CatalogCategory }) {
           currentDetail.title,
           currentDetail.titleRomaji ?? "",
           currentDetail.titleNative ?? "",
-        ], language, category);
+        ], language);
         if (active) {
           if (result.allProvidersFailed) {
             setChapterState({

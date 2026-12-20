@@ -513,8 +513,6 @@ export async function getEpisodePreview(
       "animegg",
       "reanime",
       "animeonsen",
-      "anidex",
-      "anixture",
     ];
     for (const providerName of knownProviders) {
       try {

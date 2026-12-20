@@ -195,8 +195,8 @@ Once the Cooren API is running:
 
 ```text
 GET /meta/anilist/search/Your%20Query
-GET /anime/miruro/popular
-GET /anime/miruro/search/Your%20Query
+GET /Animes/miruro/popular
+GET /Animes/miruro/search/Your%20Query
 GET /manga/mangaball/popular
 GET /manga/mangaball/search?q=naruto
 ```

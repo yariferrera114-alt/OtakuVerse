@@ -70,7 +70,15 @@ export async function queryAniList(
 ): Promise<any> {
   const res = await fetchWithRetry(ANILIST_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "Accept-Language": "en-US,en;q=0.9",
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      Origin: "https://anilist.co",
+      Referer: "https://anilist.co/",
+    },
     body: JSON.stringify({ query, variables }),
   }).catch(() => {
     throw new AniListError("Failed to reach AniList", 502);

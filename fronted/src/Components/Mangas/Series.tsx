@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getFilteredSeries,
@@ -23,7 +23,7 @@ import ViewAllButton from "../Commun/ViewAllButton";
 const pageSize = 24;
 const popularSize = 30;
 const FEATURED_SIZE = 12;
-const RECENT_SIZE = 30;
+const RECENT_SIZE = 12;
 type AnimeSeason = "WINTER" | "SPRING" | "SUMMER" | "FALL";
 type AnimeLanding = "action" | "romance" | "season";
 const knownGenres = [
@@ -170,6 +170,8 @@ function Series({ landing }: { landing?: AnimeLanding }) {
     series: SeriesItem[];
     error: string | null;
   } | null>(null);
+  const recommendationsSectionRef = useRef<HTMLElement>(null);
+  const [recommendationsVisible, setRecommendationsVisible] = useState(false);
   const [showCatalog, setShowCatalog] = useState(Boolean(landing));
   const [selectedAudio, setSelectedAudio] = useState<SeriesEpisodeAudio | "">("");
   const [availableAudioById, setAvailableAudioById] = useState<
@@ -189,7 +191,10 @@ function Series({ landing }: { landing?: AnimeLanding }) {
   const filterOptions = discoveryState?.options.length
     ? discoveryState.options
     : DEFAULT_FILTER_OPTIONS;
-  const popularSeries = discoveryState?.popular ?? [];
+  const popularSeries = useMemo(
+    () => discoveryState?.popular ?? [],
+    [discoveryState],
+  );
   const popularLoading = discoveryState === null;
   const popularError = discoveryState?.error ?? null;
   const seedId = popularSeries[0]?.id;
@@ -309,67 +314,16 @@ function Series({ landing }: { landing?: AnimeLanding }) {
         }
       });
 
-    async function loadPopularAndRecommendations() {
+    async function loadPopular() {
       try {
         const popularPage = await getPopularSeries(1, popularSize);
         if (!active) return;
 
-        const popular = popularPage.results.slice(0, FEATURED_SIZE);
         setDiscoveryState({
-          popular,
+          popular: popularPage.results.slice(0, FEATURED_SIZE),
           options: makeFilterOptions(popularPage.results),
           error: null,
         });
-
-        const seed = popular[0];
-        if (!seed) return;
-
-        try {
-          const result = await getSeriesRecommendations(
-            seed.id,
-            1,
-            FEATURED_SIZE,
-          );
-          const recommendations = result.recommendations.filter(
-            (recommendation) =>
-              recommendation.mediaRecommendation.isAdult !== true,
-          );
-          const fallback = popularPage.results
-            .filter(
-              (series) =>
-                series.id !== seed.id,
-            )
-            .slice(0, FEATURED_SIZE)
-            .map((series) => ({
-              rating: 0,
-              mediaRecommendation: series,
-            }));
-          if (active) {
-            setRecommendationState({
-              seedId: seed.id,
-              items: recommendations.length > 0 ? recommendations : fallback,
-              error: null,
-            });
-          }
-        } catch (cause: unknown) {
-          if (active) {
-            const fallback = popularPage.results
-              .filter(
-                (series) =>
-                  series.id !== seed.id,
-              )
-              .slice(0, FEATURED_SIZE)
-              .map((series) => ({
-                rating: 0,
-                mediaRecommendation: series,
-              }));
-            setRecommendationState({
-              seedId: seed.id,
-              items: fallback,
-              error: cause instanceof Error ? cause.message : unknownError,
-            });
-          }
-        }
       } catch (cause: unknown) {
         if (active) {
           const detail =
@@ -383,12 +337,66 @@ function Series({ landing }: { landing?: AnimeLanding }) {
       }
     }
 
-    void loadPopularAndRecommendations();
+    void loadPopular();
 
     return () => {
       active = false;
     };
   }, [landing, t]);
+
+  useEffect(() => {
+    const section = recommendationsSectionRef.current;
+    if (!section) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setRecommendationsVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "150px" },
+    );
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!recommendationsVisible || seedId === undefined) return;
+    let active = true;
+    const fallback = popularSeries
+      .filter((series) => series.id !== seedId)
+      .slice(0, FEATURED_SIZE)
+      .map((series) => ({ rating: 0, mediaRecommendation: series }));
+
+    getSeriesRecommendations(seedId, 1, FEATURED_SIZE)
+      .then((result) => {
+        const recommendations = result.recommendations.filter(
+          (recommendation) =>
+            recommendation.mediaRecommendation.isAdult !== true,
+        );
+        if (active) {
+          setRecommendationState({
+            seedId,
+            items: recommendations.length > 0 ? recommendations : fallback,
+            error: null,
+          });
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setRecommendationState({
+            seedId,
+            items: fallback,
+            error: cause instanceof Error ? cause.message : t("unknownError"),
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [popularSeries, recommendationsVisible, seedId, t]);
 
   useEffect(() => {
     if (!catalogKey) return;
@@ -509,7 +517,7 @@ function Series({ landing }: { landing?: AnimeLanding }) {
       {!showCatalog ? (
         <>
           <ComingSoonSection />
-          <section className={"media-catalog__section [margin:1.4rem_0] [&_>_h2]:[margin:0_0_0.7rem] [&_>_h2]:[font-size:clamp(1rem,_1.5vw,_1.15rem)] [&_>_h2]:[font-weight:750] [&_>_h2]:[letter-spacing:-0.025em] [&_>_h2]:[display:flex] [&_>_h2]:[align-items:center] [&_>_h2]:[gap:0.7rem] [&_>_h2]:[margin-bottom:0.7rem] [&_>_h2::before]:[width:0.22rem] [&_>_h2::before]:[height:1.25rem] [&_>_h2::before]:[border-radius:999px] [&_>_h2::before]:[background:linear-gradient(var(--app-primary),_var(--app-secondary))] [&_>_h2::before]:[content:\"\"}] [border-radius:5px]"}>
+          <section ref={recommendationsSectionRef} className={"media-catalog__section [margin:1.4rem_0] [&_>_h2]:[margin:0_0_0.7rem] [&_>_h2]:[font-size:clamp(1rem,_1.5vw,_1.15rem)] [&_>_h2]:[font-weight:750] [&_>_h2]:[letter-spacing:-0.025em] [&_>_h2]:[display:flex] [&_>_h2]:[align-items:center] [&_>_h2]:[gap:0.7rem] [&_>_h2]:[margin-bottom:0.7rem] [&_>_h2::before]:[width:0.22rem] [&_>_h2::before]:[height:1.25rem] [&_>_h2::before]:[border-radius:999px] [&_>_h2::before]:[background:linear-gradient(var(--app-primary),_var(--app-secondary))] [&_>_h2::before]:[content:\"\"}] [border-radius:5px]"}>
             {popularLoading && <MediaGridSkeleton count={8} />}
             {popularError && (
               <p role="status">{t("catalogUnavailable")}</p>

@@ -5,7 +5,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type FocusEvent,
   type ReactNode,
 } from "react";
 
@@ -30,18 +29,24 @@ function Carousel({
 }: CarouselProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const firstGroupRef = useRef<HTMLDivElement>(null);
-  const groupWidthRef = useRef(0);
-  const resumeTimerRef = useRef<number | null>(null);
   const items = Children.toArray(children);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [interacting, setInteracting] = useState(false);
+  const [canScrollPrevious, setCanScrollPrevious] = useState(false);
+  const [canScrollNext, setCanScrollNext] = useState(false);
   const [viewportMaxWidth, setViewportMaxWidth] = useState<number>();
   const [reducedMotion, setReducedMotion] = useState(
     () =>
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
+
+  const updateScrollState = useCallback(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+
+    const maxScroll = viewport.scrollWidth - viewport.clientWidth;
+    setCanScrollPrevious(viewport.scrollLeft > 1);
+    setCanScrollNext(maxScroll - viewport.scrollLeft > 1);
+  }, []);
 
   const measure = useCallback(() => {
     const viewport = viewportRef.current;
@@ -51,15 +56,14 @@ function Carousel({
     const width = firstGroup.getBoundingClientRect().width;
     if (width <= 0) return;
 
-    groupWidthRef.current = width;
     const availableWidth =
       viewport.parentElement?.parentElement?.clientWidth ?? viewport.clientWidth;
     const maxWidth = width < availableWidth ? width : undefined;
     setViewportMaxWidth((current) =>
       current === maxWidth ? current : maxWidth,
     );
-    viewport.scrollLeft = showControls ? width : 0;
-  }, [showControls]);
+    updateScrollState();
+  }, [updateScrollState]);
 
   useLayoutEffect(() => {
     measure();
@@ -80,62 +84,6 @@ function Carousel({
     return () => mediaQuery.removeEventListener("change", updatePreference);
   }, []);
 
-  useEffect(
-    () => () => {
-      if (resumeTimerRef.current !== null) {
-        window.clearTimeout(resumeTimerRef.current);
-      }
-    },
-    [],
-  );
-
-  const pauseInteraction = () => {
-    setInteracting(true);
-    if (resumeTimerRef.current !== null) {
-      window.clearTimeout(resumeTimerRef.current);
-    }
-  };
-
-  const resumeAfterInteraction = () => {
-    pauseInteraction();
-    resumeTimerRef.current = window.setTimeout(
-      () => setInteracting(false),
-      1200,
-    );
-  };
-
-  useEffect(() => {
-    const viewport = viewportRef.current;
-    if (!showControls || !viewport || items.length < 2 || hovered || focused || interacting || reducedMotion) {
-      return;
-    }
-
-    let frame = 0;
-    let lastTimestamp = 0;
-    const advance = (timestamp: number) => {
-      if (lastTimestamp > 0) {
-        viewport.scrollLeft += Math.min(timestamp - lastTimestamp, 40) * 0.025;
-      }
-      lastTimestamp = timestamp;
-      frame = window.requestAnimationFrame(advance);
-    };
-
-    frame = window.requestAnimationFrame(advance);
-    return () => window.cancelAnimationFrame(frame);
-  }, [focused, hovered, interacting, items.length, reducedMotion, showControls]);
-
-  const handleScroll = () => {
-    const viewport = viewportRef.current;
-    const groupWidth = groupWidthRef.current;
-    if (!showControls || !viewport || groupWidth <= 0) return;
-
-    if (viewport.scrollLeft < groupWidth * 0.5) {
-      viewport.scrollLeft += groupWidth;
-    } else if (viewport.scrollLeft >= groupWidth * 1.95) {
-      viewport.scrollLeft -= groupWidth;
-    }
-  };
-
   const scrollOneCard = (direction: -1 | 1) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -143,17 +91,10 @@ function Carousel({
     const gap = Number.parseFloat(
       getComputedStyle(viewport).getPropertyValue("--carousel-gap"),
     );
-    resumeAfterInteraction();
     viewport.scrollBy({
       left: direction * ((card?.getBoundingClientRect().width ?? 220) + (gap || 16)),
       behavior: reducedMotion ? "auto" : "smooth",
     });
-  };
-
-  const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-      setFocused(false);
-    }
   };
 
   return (
@@ -162,14 +103,6 @@ function Carousel({
       style={{ maxWidth: viewportMaxWidth }}
       role="region"
       aria-label={label}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
-      onPointerDown={pauseInteraction}
-      onPointerUp={resumeAfterInteraction}
-      onTouchStart={pauseInteraction}
-      onTouchEnd={resumeAfterInteraction}
-      onFocusCapture={() => setFocused(true)}
-      onBlurCapture={handleBlur}
     >
       {heading && (
         <div className="media-carousel__heading-row [&_h2]:[font-size:clamp(1rem,_1.4vw,_1.2rem)] [&_h2]:[font-weight:720] [&_h2]:[letter-spacing:-0.025em] [display:flex] [align-items:center] [justify-content:space-between] [gap:0.75rem] [margin-bottom:0.85rem] [&_h2]:[min-width:0] [&_h2]:[margin:0] [&_h2]:[line-height:1.3] max-[600px]:[margin-bottom:0.65rem]">
@@ -181,7 +114,7 @@ function Carousel({
                 type="button"
                 aria-label={previousLabel}
                 onClick={() => scrollOneCard(-1)}
-                disabled={items.length < 2}
+                disabled={!canScrollPrevious}
               >
                 <span aria-hidden="true">‹</span>
               </button>
@@ -190,7 +123,7 @@ function Carousel({
                 type="button"
                 aria-label={nextLabel}
                 onClick={() => scrollOneCard(1)}
-                disabled={items.length < 2}
+                disabled={!canScrollNext}
               >
                 <span aria-hidden="true">›</span>
               </button>
@@ -204,7 +137,7 @@ function Carousel({
           type="button"
           aria-label={previousLabel}
           onClick={() => scrollOneCard(-1)}
-          disabled={items.length < 2}
+          disabled={!canScrollPrevious}
         >
           <span aria-hidden="true">‹</span>
         </button>
@@ -212,24 +145,19 @@ function Carousel({
       <div
         className="media-carousel__viewport [display:flex] [overflow:auto_hidden] [gap:0] [scrollbar-width:none] [overscroll-behavior-x:contain] [scroll-behavior:auto] [&::-webkit-scrollbar]:[display:none] [.media-carousel--static_&]:[padding:0.35rem_0.1rem_1.25rem] [.media-carousel--static_&]:[scroll-snap-type:x_mandatory] [.media-carousel--static_&]:[scrollbar-width:thin] [.media-carousel--static_&]:[scrollbar-color:color-mix(in_srgb,_var(--app-primary)_55%,_transparent)_transparent] [.media-carousel--static_&::-webkit-scrollbar]:[display:block] [.media-carousel--static_&::-webkit-scrollbar]:[height:0.35rem] [.media-carousel--static_&::-webkit-scrollbar-thumb]:[border-radius:999px] [.media-carousel--static_&::-webkit-scrollbar-thumb]:[background:color-mix(in_srgb,_var(--app-primary)_55%,_transparent)]"
         ref={viewportRef}
-        onScroll={handleScroll}
+        onScroll={updateScrollState}
         tabIndex={0}
       >
-        {(showControls ? [0, 1, 2] : [0]).map((groupIndex) => (
-          <div
-            className="media-carousel__group [display:flex] [flex:0_0_auto] [gap:var(--carousel-gap)]"
-            key={groupIndex}
-            ref={groupIndex === 0 ? firstGroupRef : undefined}
-            aria-hidden={showControls && groupIndex !== 1}
-            inert={showControls && groupIndex !== 1}
-          >
-            {items.map((item, itemIndex) => (
-              <div className="media-carousel__item [flex:0_0_clamp(135px,_14vw,_180px)] [min-width:0] [.media-carousel--wide_&]:[flex-basis:clamp(135px,_14vw,_180px)] max-[600px]:[flex-basis:40vw] max-[600px]:[max-width:165px] max-[600px]:[.media-carousel--wide_&]:[flex-basis:40vw] max-[600px]:[.media-carousel--wide_&]:[max-width:165px] [.media-carousel--static_&]:[scroll-snap-align:start]" key={itemIndex}>
-                {item}
-              </div>
-            ))}
-          </div>
-        ))}
+        <div
+          className="media-carousel__group [display:flex] [flex:0_0_auto] [gap:var(--carousel-gap)]"
+          ref={firstGroupRef}
+        >
+          {items.map((item, itemIndex) => (
+            <div className="media-carousel__item [flex:0_0_clamp(135px,_14vw,_180px)] [min-width:0] [.media-carousel--wide_&]:[flex-basis:clamp(135px,_14vw,_180px)] max-[600px]:[flex-basis:40vw] max-[600px]:[max-width:165px] max-[600px]:[.media-carousel--wide_&]:[flex-basis:40vw] max-[600px]:[.media-carousel--wide_&]:[max-width:165px] [.media-carousel--static_&]:[scroll-snap-align:start]" key={itemIndex}>
+              {item}
+            </div>
+          ))}
+        </div>
       </div>
       {showControls && !heading && (
         <button
@@ -237,7 +165,7 @@ function Carousel({
           type="button"
           aria-label={nextLabel}
           onClick={() => scrollOneCard(1)}
-          disabled={items.length < 2}
+          disabled={!canScrollNext}
         >
           <span aria-hidden="true">›</span>
         </button>

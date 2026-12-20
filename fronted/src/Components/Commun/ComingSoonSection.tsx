@@ -115,6 +115,8 @@ function ComingSoonCarousel({
             alt=""
             aria-hidden="true"
             loading={index === activeIndex ? "eager" : "lazy"}
+            decoding="async"
+            fetchPriority={index === activeIndex ? "high" : "auto"}
           />
         ),
       )}

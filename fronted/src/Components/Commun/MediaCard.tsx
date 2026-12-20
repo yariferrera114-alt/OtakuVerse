@@ -36,6 +36,7 @@ function MediaCard({
               src={image}
               alt={title}
               loading="lazy"
+              decoding="async"
               onError={() => setFailedImage(image)}
             />
           ) : (

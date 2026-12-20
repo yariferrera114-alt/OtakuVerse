@@ -52,7 +52,7 @@ export const animelokAnimeRoutes = new Elysia({ prefix: "/animelok" })
       prefix + "/episodes/:anilistId?page=&pageSize=",
       prefix + "/stream/:anilistId/:episode?quality=",
     ],
-  }))
+  })
 
   .get(
     "/episodes/:anilistId",

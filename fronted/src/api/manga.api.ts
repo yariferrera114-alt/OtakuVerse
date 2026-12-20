@@ -255,23 +255,44 @@ async function getAllMangaLatest(
   };
 }
 
+async function searchAllMangaAdultTerm(term: string, page: number) {
+  const params = new URLSearchParams({
+    q: term,
+    page: String(page),
+    allowAdult: "true",
+  });
+  const result = await request<AllMangaList>(
+    `/manga/allmanga/search?${params}`,
+  );
+  return result.results
+    .map(allMangaCardToManga)
+    .filter((manga) => manga.is18plus === true);
+}
+
 async function getAllMangaAdultPage(
   category: AdultMangaCategory,
   page: number,
   limit: number,
 ): Promise<Manga[]> {
-  const params = new URLSearchParams({
-    page: String(page),
-    allowAdult: "true",
-  });
-  if (category !== "all") params.set("countryOrigin", countryOrigins[category]!);
-  const result = await request<AllMangaList>(
-    `/manga/allmanga/latest?${params}`,
-  );
-  return result.results
-    .map(allMangaCardToManga)
-    .filter((manga) => manga.is18plus === true)
-    .slice(0, limit);
+  const cacheKey = JSON.stringify([category, page, limit]);
+  return cachedRequest(adultAllMangaCache, cacheKey, async () => {
+    const results = await Promise.allSettled(
+      ADULT_SEARCH_TERMS.map((term) => searchAllMangaAdultTerm(term, page)),
+    );
+    const type = category === "all" ? undefined : category;
+    const mangas = uniqueMangas(
+      results.flatMap((result) =>
+        result.status === "fulfilled" ? result.value : [],
+      ),
+    ).filter((manga) => belongsToCategory(manga, type));
+    if (
+      mangas.length === 0 &&
+      results.every((result) => result.status === "rejected")
+    ) {
+      throw new Error("AllManga no devolvió resultados para el catálogo +18.");
+    }
+    return mangas.slice(0, limit);
+  }, 5 * 60 * 1000);
 }
 
 async function searchAllManga(
@@ -347,7 +368,24 @@ interface AdultCatalogCache {
 }
 
 const adultCatalogCache = new Map<string, AdultCatalogCache>();
+const adultAllMangaCache = new Map<
+  string,
+  { expiresAt: number; promise: Promise<Manga[]> }
+>();
 const ADULT_HOME_SCAN_PAGES = 4;
+
+// AllManga `latest?allowAdult=true` allows adult titles but still returns a
+// general feed. These are the real adult terms its search endpoint indexes;
+// combining them is how the +18 section gets the full adult catalogue.
+const ADULT_SEARCH_TERMS = [
+  "hentai",
+  "nsfw",
+  "ecchi",
+  "smut",
+  "erotic",
+  "doujinshi",
+  "adult",
+] as const;
 
 export async function getPopularMangas(
   type: MangaCategory,
@@ -1085,12 +1123,16 @@ export async function getAdultMangas(
       }
       throw primaryCause;
     }
-    return uniqueMangas(
+    const adult = uniqueMangas(
       result.data.filter(
         (manga) =>
           manga.is18plus === true && belongsToCategory(manga, type),
       ),
-    ).slice(0, limit);
+    );
+    if (adult.length > 0) return adult.slice(0, limit);
+    // Mangaball's recommendation feed is not adult-specific. Fall back to the
+    // unified AllManga adult catalogue so this section is never left empty.
+    return (await getAllMangaAdultPage(category, 1, limit)).slice(0, limit);
   }
   const titles: Manga[] = [];
   const seen = new Set<string>();
@@ -1217,15 +1259,30 @@ export async function getAdultMangaCatalog(
     } else if (type) {
       params.set("type", type);
     }
-    const pending = request<MangaList>(
-      `${path}?${params}`,
-    ).catch(async () => {
-      const fallback = await getAllMangaAdultPage(category, page, 100);
-      return {
-        data: fallback,
-        pagination: { page, total_pages: page },
-      };
-    }).then((result) => {
+    const pending = request<MangaList>(`${path}?${params}`)
+      .then(async (result) => {
+        const adultFromSource = result.data.filter(
+          (manga) =>
+            manga.is18plus === true && belongsToCategory(manga, type),
+        );
+        if (adultFromSource.length > 0) return result;
+        // Mangaball answers 200 with a general (non-adult) feed. Unify the
+        // real adult titles from AllManga instead of showing an empty page.
+        const fallback = await getAllMangaAdultPage(category, page, 100);
+        return {
+          data: [...adultFromSource, ...fallback],
+          pagination: result.pagination ?? { page, total_pages: page },
+        };
+      })
+      .catch(async (cause) => {
+        const fallback = await getAllMangaAdultPage(category, page, 100);
+        if (fallback.length === 0) throw cause;
+        return {
+          data: fallback,
+          pagination: { page, total_pages: page },
+        };
+      })
+      .then((result) => {
       let newSourceTitles = 0;
       for (const manga of result.data) {
         if (!catalogCache.sourceIds.has(manga._id)) {

@@ -30,6 +30,7 @@ export const EPISODE_PROVIDERS: SeriesEpisodeProviderName[] = [
     "senshi",
     "kaa",
     "animeonsen",
+    "animelok",
 ];
 
 export interface AnimelokEmbed {
@@ -87,6 +88,19 @@ const seriesDetailCache = new Map<
   string,
   { expiresAt: number; promise: Promise<SeriesDetail> }
 >();
+const animelokEpisodesCache = new Map<
+  string,
+  { expiresAt: number; promise: Promise<SeriesEpisodeProvider> }
+>();
+
+interface AnimelokEpisode {
+  number: number;
+  name?: string;
+  title?: string;
+  airdate?: string;
+  image?: string;
+  thumbnail?: string;
+}
 
 type RawSeriesDetail = Omit<SeriesDetail, "relations" | "recommendations"> & {
   relations?: {
@@ -172,6 +186,55 @@ function normalizeEpisodeProviders(response: SeriesEpisodesResponse) {
     const provider = response[name];
     return provider ? [{ name, ...provider }] : [];
   });
+}
+
+function hasPlayableEpisodes(providers: SeriesEpisodeProvider[]) {
+  return providers.some((provider) =>
+    (["sub", "dub", "raw"] as const).some(
+      (audio) => (provider.episodes?.[audio]?.length ?? 0) > 0,
+    ),
+  );
+}
+
+/**
+ * `animelok` is the only episode server currently returning real data: the
+ * anivexa providers answer 200 but with `No data found for AniList ID ...`.
+ * Its API uses zero-based pages, so page 0 is the first episode batch.
+ */
+function getAnimelokEpisodes(
+  id: number | string,
+): Promise<SeriesEpisodeProvider> {
+  const params = new URLSearchParams({ page: "0", pageSize: "1000" });
+  const cacheKey = String(id);
+  return cachedRequest(animelokEpisodesCache, cacheKey, async () => {
+    const result = await request<{
+      success: boolean;
+      error?: string;
+      data?: { episodes?: AnimelokEpisode[]; total?: number };
+    }>(
+      `/anime/animelok/episodes/${encodeURIComponent(String(id))}?${params}`,
+      30_000,
+      5 * 60 * 1000,
+    );
+    const episodes = (result.data?.episodes ?? []).map((episode) => ({
+      id: `animelok-${episode.number}`,
+      audio: "sub" as const,
+      number: episode.number,
+      title: episode.title ?? episode.name ?? null,
+      airDate: episode.airdate ?? null,
+      image: episode.thumbnail ?? episode.image ?? null,
+    }));
+    if (episodes.length === 0) {
+      throw new Error(
+        result.error ?? "animelok no devolvió episodios para este título.",
+      );
+    }
+    return {
+      name: "animelok",
+      meta: { id, source: "animelok" },
+      episodes: { sub: episodes },
+    };
+  }, 5 * 60 * 1000);
 }
 
 async function request<T>(
@@ -346,15 +409,59 @@ export async function getChapters(
 ): Promise<SeriesEpisodeProvider[]> {
   const cacheKey = `${id}:${preferredProvider ?? "fast"}`;
   return cachedRequest(episodeCache, cacheKey, async () => {
-    const episodesPath = preferredProvider
-      ? `/anime/anivexa/episodes/${preferredProvider}/${encodeURIComponent(id)}?map=false`
-      : `/anime/anivexa/episodes/${encodeURIComponent(id)}`;
-    const response = await request<SeriesEpisodesResponse>(
-      episodesPath,
-      30_000,
-      5 * 60 * 1000,
-    );
-    return normalizeEpisodeProviders(response);
+    // Try preferred provider first, fall back to others
+    if (preferredProvider && preferredProvider !== "animelok") {
+      const episodesPath = `/anime/anivexa/episodes/${preferredProvider}/${encodeURIComponent(
+        id,
+      )}?map=false`;
+      const response = await request<SeriesEpisodesResponse>(
+        episodesPath,
+        30_000,
+        5 * 60 * 1000,
+      );
+      const providers = normalizeEpisodeProviders(response);
+      if (hasPlayableEpisodes(providers)) return providers;
+    }
+
+    // Try anivexa as fallback (doesn't depend on animelok scraper)
+    try {
+      const episodesPath = `/anime/anivexa/episodes/${encodeURIComponent(id)}`;
+      const response = await request<SeriesEpisodesResponse>(
+        episodesPath,
+        30_000,
+        5 * 60 * 1000,
+      );
+      const providers = normalizeEpisodeProviders(response);
+      if (hasPlayableEpisodes(providers)) return providers;
+    } catch {
+      // ignored - try next fallback
+    }
+
+    // Try other known providers that don't depend on animelok scraper
+    const knownProviders: SeriesEpisodeProviderName[] = [
+      "animegg",
+      "reanime",
+      "animeonsen",
+    ];
+    for (const provider of knownProviders) {
+      try {
+        const episodesPath = `/anime/anivexa/episodes/${provider}/${encodeURIComponent(
+          id,
+        )}?map=false`;
+        const response = await request<SeriesEpisodesResponse>(
+          episodesPath,
+          30_000,
+          5 * 60 * 1000,
+        );
+        const providers = normalizeEpisodeProviders(response);
+        if (hasPlayableEpisodes(providers)) return providers;
+      } catch {
+        // ignored - try next provider
+      }
+    }
+
+    // All providers failed, return empty array instead of throwing
+    return [];
   }, 5 * 60 * 1000);
 }
 
@@ -371,36 +478,54 @@ export async function getEpisodePreview(
       );
       const preview = trimLatestEpisodes(normalizeEpisodeProviders(response));
       if (preview.length > 0) return preview;
-      throw new Error("The preview endpoint returned no playable episodes.");
-    } catch (previewCause) {
-      const providerErrors: unknown[] = [];
-      for (const providerName of ["animegg", "reanime"] as const) {
-        try {
-          const providers = await getChapters(id, providerName);
-          const preview = trimLatestEpisodes(providers);
-          if (preview.length > 0) return preview;
-          providerErrors.push(
-            new Error(`${providerName} returned no playable episodes.`),
-          );
-        } catch (cause) {
-          providerErrors.push(cause);
-        }
-      }
+    } catch {
+      // ignored - fall through to provider fallbacks below
+    }
 
+    const providerErrors: unknown[] = [];
+    // Try animegg and reanime specifically
+    for (const providerName of ["animegg", "reanime"] as const) {
       try {
-        const providers = await getChapters(id);
+        const providers = await getChapters(id, providerName);
         const preview = trimLatestEpisodes(providers);
         if (preview.length > 0) return preview;
-        throw new Error("No providers returned playable episodes.", {
-          cause: previewCause,
-        });
-      } catch (fallbackCause) {
-        throw new Error(
-          `Episode preview failed (${describeRequestFailure(previewCause)}); provider fallback failed (${providerErrors.map(describeRequestFailure).join("; ")}); full fallback failed (${describeRequestFailure(fallbackCause)}).`,
-          { cause: fallbackCause },
+        providerErrors.push(
+          new Error(`${providerName} returned no playable episodes.`),
         );
+      } catch (cause) {
+        providerErrors.push(cause);
       }
     }
+
+    // Fall back to all known providers (excluding animelok due to scraper issues)
+    const knownProviders: SeriesEpisodeProviderName[] = [
+      "animegg",
+      "reanime",
+      "animeonsen",
+      "anidex",
+      "anixture",
+    ];
+    for (const providerName of knownProviders) {
+      try {
+        const providers = await getChapters(id, providerName);
+        const preview = trimLatestEpisodes(providers);
+        if (preview.length > 0) return preview;
+      } catch {
+        // ignored - try next provider
+      }
+    }
+
+    // If we have at least tried some providers, throw with collected errors
+    if (providerErrors.length > 0) {
+      throw new Error(
+        `No playable episodes found. ${providerErrors
+          .map((e) => e instanceof Error ? e.message : String(e))
+          .join(" ")}`,
+      );
+    }
+
+    // Return empty array instead of throwing - let the UI handle it gracefully
+    return [];
   }, 5 * 60 * 1000);
 }
 
@@ -460,6 +585,21 @@ export async function getProviderEpisodePlayback(
   audio: "sub" | "dub",
   episode: number,
 ): Promise<ProviderEpisodePlayback> {
+  if (provider === "animelok") {
+    const stream = await getAnimelokStream(anilistId, episode);
+    const track = audio === "dub" ? stream.dub : stream.sub;
+    const streams: EpisodeVideoSource[] = track.embeds.map((embed) => ({
+      url: embed.url,
+      type: "embed",
+      server: embed.server,
+      embed: embed.url,
+      audio,
+    }));
+    if (streams.length === 0) {
+      throw new Error("animelok no devolvió fuentes para este episodio.");
+    }
+    return { audio, streams };
+  }
   const providerEpisode = `${provider}-${episode}`;
   const response = await request<{
     audio?: string;

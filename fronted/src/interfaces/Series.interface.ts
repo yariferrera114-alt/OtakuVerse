@@ -83,7 +83,8 @@ export type SeriesEpisodeProviderName =
   | "anibd"
   | "senshi"
   | "kaa"
-  | "animeonsen";
+  | "animeonsen"
+  | "animelok";
 
 export interface SeriesEpisodeProvider extends SeriesEpisodeProviderData {
   name: SeriesEpisodeProviderName;
@@ -123,6 +124,7 @@ export interface SeriesEpisodesResponse {
   senshi?: SeriesEpisodeProviderData;
   kaa?: SeriesEpisodeProviderData;
   animeonsen?: SeriesEpisodeProviderData;
+  animelok?: SeriesEpisodeProviderData;
 }
 
 export interface Series {

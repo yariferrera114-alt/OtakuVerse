@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslation } from "react-i18next";
+import { assetUrl } from "../../assets";
 import { Link } from "../../navigation";
 
 const sections = [
@@ -23,7 +24,7 @@ function SiteFooter() {
         <div className="flex items-center gap-3">
           <img
             className="h-11 w-11 shrink-0 object-contain"
-            src="/otakuverse-mark.webp"
+            src={assetUrl("/otakuverse-mark.webp")}
             alt=""
             aria-hidden="true"
             width={88}

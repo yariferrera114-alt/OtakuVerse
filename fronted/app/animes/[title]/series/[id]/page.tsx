@@ -1,6 +1,12 @@
 import type { Metadata } from "next";
 import RouteView from "../../../../../src/Components/RouteViews";
 
+export function generateStaticParams() {
+  return [{ title: "placeholder", id: "placeholder" }];
+}
+
+export const dynamicParams = false;
+
 export async function generateMetadata({
   params,
 }: {

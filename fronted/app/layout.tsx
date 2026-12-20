@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Script from "next/script";
+import { assetUrl } from "../src/assets";
 import { AppShell } from "../src/Components/Commun/AppShell";
 import "./globals.css";
 
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
   description:
     "Descubre y disfruta anime, manga, manhwa, manhua, comics, webtoons y novelas ligeras en OtakuVerse.",
   applicationName: "OtakuVerse",
-  icons: { icon: "/favicon.svg" },
+  icons: { icon: assetUrl("/favicon.svg") },
   openGraph: {
     type: "website",
     siteName: "OtakuVerse",

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { assetUrl } from "../../assets";
 import { Link, useLocation } from "../../navigation";
 import { searchMangas, type MangaCategory } from "../../api/manga.api";
 import { searchSeries } from "../../api/series.api";
@@ -244,7 +245,7 @@ function SearchBar({
       <div className="aetheria-topbar__page-title hidden min-w-0 flex-row items-center gap-2 max-[760px]:[grid-area:title] max-[760px]:[display:flex]">
         <img
           className="h-9 w-9 shrink-0 object-contain"
-          src="/otakuverse-mark.webp"
+          src={assetUrl("/otakuverse-mark.webp")}
           alt=""
           aria-hidden="true"
           width={72}

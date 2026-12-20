@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { assetUrl } from "../../assets";
 import { Link, NavLink, useSearchParams } from "../../navigation";
 
 const sections = [
@@ -69,7 +70,7 @@ function LateralBar({
         >
           <img
             className="app-brand__mark [width:2.7rem] [height:2.2rem] [flex:0_0_auto] [object-fit:contain]"
-            src="/otakuverse-mark.webp"
+            src={assetUrl("/otakuverse-mark.webp")}
             alt=""
             aria-hidden="true"
             width={88}

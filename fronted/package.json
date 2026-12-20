@@ -3,10 +3,18 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "homepage": "https://yariferrera114-alt.github.io/OtakuVerse",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yariferrera114-alt/OtakuVerse.git"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "node scripts/generate-sitemaps.mjs && next build",
+    "build:github": "cross-env GITHUB_PAGES=true NEXT_PUBLIC_BASE_PATH=/OtakuVerse NEXT_PUBLIC_SITE_URL=https://yariferrera114-alt.github.io/OtakuVerse NEXT_PUBLIC_API_URL=https://otakuverse-cooren.yariferrera114.workers.dev npm run build",
+    "postbuild:github": "node scripts/github-pages-export.mjs",
     "start": "next start",
+    "deploy:github": "npm run build:github && gh-pages -d out -t",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit"
   },
@@ -28,8 +36,10 @@
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "cross-env": "^10.1.0",
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "gh-pages": "^6.3.0",
     "globals": "^17.14.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",

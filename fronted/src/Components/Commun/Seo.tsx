@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { assetUrl } from "../../assets";
 import { Link, useLocation } from "../../navigation";
 import { useTranslation } from "react-i18next";
 
@@ -98,7 +99,7 @@ function Seo({
       .slice(0, 160);
     const pageTitle = `${title} | OtakuVerse`;
     const defaultImage = new URL(
-      "/otakuverse-mark.png",
+      assetUrl("/otakuverse-mark.png"),
       window.location.origin,
     ).href;
     const parsedImage =

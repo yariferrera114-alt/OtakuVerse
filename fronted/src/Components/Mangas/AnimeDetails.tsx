@@ -117,9 +117,7 @@ function AnimeDetails() {
       .then((providers) => {
         if (active) setEpisodePreview({ seriesId: id, providers });
       })
-      .catch((cause: unknown) => {
-        console.warn("Could not load the quick episode preview.", cause);
-      });
+      .catch(() => undefined);
     void loadSeries(id);
     void loadEpisodes(id);
     return () => {

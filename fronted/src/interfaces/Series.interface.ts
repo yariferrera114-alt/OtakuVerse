@@ -174,6 +174,7 @@ export interface ComingSoonMedia {
   description?: string;
   startDate?: SeriesDate | null;
   updatedAt?: number;
+  primaryCategory?: "lightNovels" | "webtoons";
 }
 
 export interface MangaFormatDetail {
@@ -196,6 +197,7 @@ export interface MangaFormatDetail {
   endDate?: SeriesDate | null;
   siteUrl?: string;
   recommendations?: MangaFormatRecommendation[];
+  primaryCategory?: "lightNovels" | "webtoons";
 }
 
 export interface MangaFormatRecommendation {

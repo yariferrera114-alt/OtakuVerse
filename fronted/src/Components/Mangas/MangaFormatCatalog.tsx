@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "../../navigation";
 import type { MangaFormatSection } from "../../api/series.api";
-import {
-  getLatestChapters,
-  searchMangas,
-} from "../../api/manga.api";
-import type { MangaChapter } from "../../interfaces/manga.interface";
+import { getMangaFormatChapters } from "../../api/manga.api";
+import type {
+  MangaChapter,
+  MangaProviderChapter,
+} from "../../interfaces/manga.interface";
 import type { ComingSoonMedia } from "../../interfaces/Series.interface";
 import { useMangaFormatCatalogQuery } from "../../query/content";
 import Carousel from "../Commun/Carousel";
@@ -27,6 +28,22 @@ const statusFilterOptions = [
   { value: "NOT_YET_RELEASED", label: "statusAnnounced" },
 ] as const;
 
+function toMangaChapter(chapter: MangaProviderChapter): MangaChapter {
+  return {
+    number: chapter.number,
+    title: chapter.title,
+    translations: chapter.sources.map((source) => ({
+      id_chapter: source.chapterId,
+      name: chapter.title,
+      language: source.language,
+      date: source.date,
+      provider: source.provider,
+      mangaId: source.mangaId,
+      token: source.token,
+    })),
+  };
+}
+
 function MangaFormatChapterPreview({
   item,
   category,
@@ -39,8 +56,6 @@ function MangaFormatChapterPreview({
   const [visible, setVisible] = useState(
     () => !("IntersectionObserver" in window),
   );
-  const [chapters, setChapters] = useState<MangaChapter[] | null>(null);
-  const [error, setError] = useState(false);
 
   useEffect(() => {
     const element = ref.current;
@@ -58,41 +73,21 @@ function MangaFormatChapterPreview({
     return () => observer.disconnect();
   }, [visible]);
 
-  useEffect(() => {
-    if (!visible) return;
-    let active = true;
-    const normalize = (value: string) =>
-      value
-        .normalize("NFKD")
-        .replace(/[^\w\s]/g, "")
-        .replace(/\s+/g, " ")
-        .trim()
-        .toLocaleLowerCase();
-
-    async function load() {
-      try {
-        const matches = await searchMangas(item.title, 1, 10);
-        const normalized = normalize(item.title);
-        const match =
-          matches.find((manga) => normalize(manga.title) === normalized) ??
-          matches.find((manga) => {
-            const candidate = normalize(manga.title);
-            return candidate.includes(normalized) || normalized.includes(candidate);
-          });
-        const result = match
-          ? await getLatestChapters(match._id, 3, "all", true, item.title)
-          : [];
-        if (active) setChapters(result);
-      } catch {
-        if (active) setError(true);
-      }
-    }
-
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [item.title, visible]);
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const loadChapters = useCallback(
+    () => getMangaFormatChapters([item.title], language, category),
+    [category, item.title, language],
+  );
+  const query = useQuery({
+    queryKey: ["manga-format-chapters", category, item.title, language],
+    queryFn: loadChapters,
+    enabled: visible,
+  });
+  const chapters = useMemo<MangaChapter[] | null>(() => {
+    if (!query.data) return null;
+    return query.data.chapters.slice(0, 3).map(toMangaChapter);
+  }, [query.data]);
+  const error = Boolean(query.error || query.data?.allProvidersFailed);
 
   return (
     <section className="media-card__publications [margin-top:0.75rem] [border-top:1px_solid_color-mix(in_srgb,_var(--app-muted)_20%,_transparent)] [padding-top:0.55rem] [&_h4]:[margin:0_0_0.35rem] [&_ul]:[display:grid] [&_ul]:[gap:0.3rem] [&_ul]:[margin:0] [&_ul]:[padding:0] [&_ul]:[list-style:none] [&_li]:[display:grid] [&_li]:[grid-template-columns:minmax(0,_1fr)_auto] [&_li]:[align-items:center] [&_li]:[gap:0.2rem_0.5rem] [&_li]:[font-size:0.78rem] [&_li_>_span]:[overflow:hidden] [&_li_>_span]:[text-overflow:ellipsis] [&_li_>_span]:[white-space:nowrap] [&_li_>_time]:[overflow:hidden] [&_li_>_time]:[text-overflow:ellipsis] [&_li_>_time]:[white-space:nowrap] [&_li_>_time]:[color:var(--app-muted)] [&_li_>_small]:[color:var(--app-muted)] [&_li_>_a]:[grid-column:2] [&_li_>_a]:[font-weight:600] [.light-novel-recent-grid_&]:[display:grid] [.light-novel-recent-grid_&]:[gap:0.15rem] [.light-novel-recent-grid_&]:[margin:0.35rem_0_0] [.light-novel-recent-grid_&]:[padding:0] [.light-novel-recent-grid_&]:[list-style:none] [.light-novel-recent-grid_&_li]:[min-width:0] max-[760px]:[.light-novel-recent-grid_&_h4]:[display:none] max-[760px]:[.light-novel-recent-grid_&]:[margin-top:0.25rem] max-[760px]:[.light-novel-recent-grid_&]:[border-top:0] max-[760px]:[.light-novel-recent-grid_&]:[padding-top:0] [.light-novel-recent-grid_&_li_>_a]:[grid-template-columns:auto_minmax(0,_1fr)_auto] max-[760px]:[.light-novel-recent-grid_&_li_>_a]:[grid-template-columns:minmax(0,_1fr)_auto] max-[760px]:[.light-novel-recent-grid_&_li_>_a_>_span:first-child]:[display:none] [.series-recent-grid_&_h4]:[display:none] [.series-recent-grid_&]:[margin-top:0] [.series-recent-grid_&]:[border-top:0] [.series-recent-grid_&]:[padding-top:0] [.media-grid--recent_&]:[margin-top:0.55rem] [.media-grid--recent_&]:[border-top:0] [.media-grid--recent_&]:[padding-top:0] [.media-grid--recent_&]:[font-size:0.72rem] [.media-grid--recent_&_h4]:[display:none] [.media-grid--recent_&_ul]:[gap:0.35rem]" ref={ref}>

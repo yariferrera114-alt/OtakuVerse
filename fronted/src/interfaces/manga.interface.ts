@@ -1,3 +1,12 @@
+export type MangaPrimaryCategory =
+  | "manga"
+  | "manhwa"
+  | "manhua"
+  | "comics"
+  | "webtoons"
+  | "lightNovels"
+  | "adult";
+
 export interface Manga {
   _id: string;
   slug?: string;
@@ -14,6 +23,13 @@ export interface Manga {
     bookmarks?: number;
   };
   originalLanguage?: string;
+  primaryCategory?: MangaPrimaryCategory;
+  originalCategory?: string;
+  origin?: string;
+  format?: string;
+  provider?: string;
+  providerId?: string;
+  ageRating?: string;
   title_alter?: string[];
   authors?: {
     authors: string;

@@ -251,11 +251,14 @@ export async function getPopularMangaFormat(
       (first, second) => (second.updatedAt ?? 0) - (first.updatedAt ?? 0),
     );
   }
-  return unique.slice(0, section === "recent" ? 30 : 12);
+  return unique
+    .map((item) => ({ ...item, primaryCategory: category }))
+    .slice(0, section === "recent" ? 30 : 12);
 }
 
 export async function getMangaFormatDetails(
   id: number | string,
+  category: "lightNovels" | "webtoons",
 ): Promise<MangaFormatDetail> {
   const result = await request<{
     success: boolean;
@@ -265,7 +268,7 @@ export async function getMangaFormatDetails(
   if (!result.success || !result.data) {
     throw new Error(result.error ?? "Could not load this title.");
   }
-  return result.data;
+  return { ...result.data, primaryCategory: category };
 }
 
 export function searchSeries(
@@ -397,7 +400,12 @@ export async function getEpisodePreview(
   }
 
   try {
-    return trimLatestEpisodes(await getChapters(id));
+    const detail = await getSeriesDetails(id);
+    const count = detail.episodes;
+    if (count) {
+      return createEpisodeFallback(id, count);
+    }
+    throw new Error("The series has no episode count.");
   } catch (fallbackCause) {
     const previewStatus = previewReturned
       ? "The preview returned no playable episodes"

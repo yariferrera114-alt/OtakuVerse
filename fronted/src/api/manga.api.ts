@@ -87,6 +87,13 @@ const categoryLanguages: Record<MangaCategory, string[]> = {
   comics: ["en"],
 };
 
+const countryOrigins: Record<MangaCategory, string> = {
+  manga: "JP",
+  manhwa: "KR",
+  manhua: "CN",
+  comics: "EN",
+};
+
 function isGeneralTitle(manga: Manga) {
   return manga.is18plus !== true;
 }
@@ -107,8 +114,30 @@ function belongsToCategory(manga: Manga, type?: MangaCategory) {
   );
 }
 
+function normalizeMangaForCategory(
+  manga: Manga,
+  type: MangaCategory,
+  provider: string,
+): Manga {
+  return {
+    ...manga,
+    primaryCategory: type,
+    originalCategory: manga.originalCategory ?? manga.originalLanguage,
+    provider,
+    providerId: manga.providerId ?? manga._id,
+  };
+}
+
+function categoryForCountry(origin?: string): MangaCategory | undefined {
+  const entry = Object.entries(countryOrigins).find(
+    ([, country]) => country === origin,
+  );
+  return entry?.[0] as MangaCategory | undefined;
+}
+
 function allMangaCardToManga(card: AllMangaCard): Manga {
   const id = `allmanga-${card.id}`;
+  const primaryCategory = categoryForCountry(card.countryOrigin);
   return {
     _id: id,
     slug: id,
@@ -125,6 +154,11 @@ function allMangaCardToManga(card: AllMangaCard): Manga {
             : card.countryOrigin === "EN"
               ? "en"
               : undefined,
+    primaryCategory,
+    originalCategory: card.countryOrigin,
+    origin: card.countryOrigin,
+    provider: "allmanga",
+    providerId: card.id,
     genres: card.genres?.map((name) => ({ name, tag: name })),
     title_alter: [card.title, card.nativeTitle].filter(
       (title): title is string => Boolean(title && title !== card.englishTitle),
@@ -185,6 +219,8 @@ function allMangaDetailToMangaDetail(
       `${detail.title} ${detail.englishTitle ?? ""}`,
       (detail.genres ?? []).map((genre) => genre.genre),
     ),
+    provider: "allmanga",
+    providerId: detail.id,
     chapters: {
       total_chapters: total,
       page,
@@ -199,14 +235,21 @@ function describeFailure(cause: unknown) {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-async function getAllMangaLatest(page: number, limit: number) {
+async function getAllMangaLatest(
+  page: number,
+  limit: number,
+  type?: MangaCategory,
+) {
+  const params = new URLSearchParams({ page: String(page) });
+  if (type) params.set("countryOrigin", countryOrigins[type]);
   const result = await request<AllMangaList>(
-    `/manga/allmanga/latest?page=${page}`,
+    `/manga/allmanga/latest?${params}`,
   );
   return {
     mangas: result.results
       .map(allMangaCardToManga)
       .filter(isGeneralTitle)
+      .filter((manga) => belongsToCategory(manga, type))
       .slice(0, limit),
     total: result.total,
   };
@@ -217,12 +260,6 @@ async function getAllMangaAdultPage(
   page: number,
   limit: number,
 ): Promise<Manga[]> {
-  const countryOrigins: Partial<Record<MangaCategory, string>> = {
-    manga: "JP",
-    manhwa: "KR",
-    manhua: "CN",
-    comics: "EN",
-  };
   const params = new URLSearchParams({
     page: String(page),
     allowAdult: "true",
@@ -237,14 +274,21 @@ async function getAllMangaAdultPage(
     .slice(0, limit);
 }
 
-async function searchAllManga(query: string, page: number, limit: number) {
+async function searchAllManga(
+  query: string,
+  page: number,
+  limit: number,
+  type?: MangaCategory,
+) {
   const params = new URLSearchParams({ q: query, page: String(page) });
+  if (type) params.set("countryOrigin", countryOrigins[type]);
   const result = await request<AllMangaList>(
     `/manga/allmanga/search?${params}`,
   );
   return result.results
     .map(allMangaCardToManga)
     .filter(isGeneralTitle)
+    .filter((manga) => belongsToCategory(manga, type))
     .slice(0, limit);
 }
 
@@ -314,7 +358,16 @@ export async function getPopularMangas(
     const result = await request<MangaList>(
       `/manga/mangaball/popular?${params}`,
     );
-    popular = uniqueMangas(result.data.filter(isGeneralTitle)).slice(0, limit);
+    popular = uniqueMangas(
+      result.data
+        .filter(
+          (manga) =>
+            isGeneralTitle(manga) && belongsToCategory(manga, type),
+        )
+        .map((manga) =>
+          normalizeMangaForCategory(manga, type, "mangaball"),
+        ),
+    ).slice(0, limit);
   } catch (cause) {
     const fallback = await getLatestMangas(1, limit, type);
     if (fallback.length > 0) return fallback;
@@ -342,13 +395,17 @@ export async function getRecommendedMangas(
       `/manga/mangaball/recommendation?${params}`,
     );
     recommendations = uniqueMangas(
-      result.data.filter(
-        (manga) =>
-          isGeneralTitle(manga) &&
-          allowedLanguages.includes(
-            manga.originalLanguage?.toLowerCase() ?? "",
-          ),
-      ),
+      result.data
+        .filter(
+          (manga) =>
+            isGeneralTitle(manga) &&
+            allowedLanguages.includes(
+              manga.originalLanguage?.toLowerCase() ?? "",
+            ),
+        )
+        .map((manga) =>
+          normalizeMangaForCategory(manga, type, "mangaball"),
+        ),
     ).slice(0, limit);
   } catch (cause) {
     const fallback = await getLatestMangas(1, limit, type);
@@ -416,7 +473,14 @@ export async function getMangaCatalogPage(
   try {
     const result = await request<MangaList>(`${path}?${params}`);
     return {
-      mangas: result.data.filter(isGeneralTitle),
+      mangas: result.data
+        .filter(
+          (manga) =>
+            isGeneralTitle(manga) && belongsToCategory(manga, type),
+        )
+        .map((manga) =>
+          normalizeMangaForCategory(manga, type, "mangaball"),
+        ),
       page: result.pagination?.page ?? page,
       totalPages: result.pagination?.total_pages ?? page,
       total: result.pagination?.total ?? result.data.length,
@@ -424,7 +488,7 @@ export async function getMangaCatalogPage(
   } catch (primaryCause) {
     if (tagIds.length > 0) throw primaryCause;
     try {
-      const result = await getAllMangaLatest(page, limit);
+      const result = await getAllMangaLatest(page, limit, type);
       return {
         mangas: result.mangas,
         page,
@@ -466,7 +530,11 @@ export async function getLatestMangas(
           continue;
         }
         seen.add(manga._id);
-        collected.push(manga);
+        collected.push(
+          type
+            ? normalizeMangaForCategory(manga, type, "mangaball")
+            : manga,
+        );
       }
       if (result.data.length < 100) break;
     }
@@ -504,7 +572,7 @@ export async function getLatestMangas(
     if (latest.length > 0) return sortByUpdate(latest).slice(0, limit);
     const primaryCause = latestError ?? cause;
     try {
-      const fallback = await getAllMangaLatest(page, limit);
+      const fallback = await getAllMangaLatest(page, limit, type);
       if (fallback.mangas.length > 0) return fallback.mangas;
     } catch (fallbackCause) {
       throw new Error(
@@ -531,11 +599,19 @@ export async function searchMangas(
   if (type) params.set("type", type);
   try {
     const result = await request<MangaList>(`/manga/mangaball/search?${params}`);
-    return result.data.filter((manga) => includeAdult || isGeneralTitle(manga));
+    return result.data
+      .filter(
+        (manga) =>
+          (includeAdult || isGeneralTitle(manga)) &&
+          belongsToCategory(manga, type),
+      )
+      .map((manga) =>
+        type ? normalizeMangaForCategory(manga, type, "mangaball") : manga,
+      );
   } catch (primaryCause) {
     if (includeAdult) throw primaryCause;
     try {
-      return await searchAllManga(query, page, limit);
+      return await searchAllManga(query, page, limit, type);
     } catch (fallbackCause) {
       throw new Error(
         `Manga search is unavailable. Mangaball: ${describeFailure(primaryCause)}. AllManga: ${describeFailure(fallbackCause)}`,
@@ -746,7 +822,6 @@ export async function getMangaFormatChapters(
   titleVariants: string[],
   preferredLanguage = "es",
   category: "lightNovels" | "webtoons" = "webtoons",
-  chapterCount?: number | null,
 ): Promise<MangaProviderChapterSearch> {
   const queries = [...new Set(titleVariants.map((title) => title.trim()).filter(Boolean))];
   if (queries.length === 0) {
@@ -754,13 +829,8 @@ export async function getMangaFormatChapters(
   }
 
   if (category === "lightNovels") {
-    const count = Math.max(0, Math.floor(chapterCount ?? 0));
     return {
-      chapters: Array.from({ length: count }, (_, index) => ({
-        number: index + 1,
-        title: `Chapter ${index + 1}`,
-        sources: [],
-      })),
+      chapters: [],
       errors: [],
       allProvidersFailed: false,
     };
@@ -952,10 +1022,19 @@ export function getBrowseMangas(
 ): Promise<Manga[]> {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
   return request<MangaList>(`/manga/mangaball/${type}?${params}`)
-    .then((result) => result.data.filter(isGeneralTitle))
+    .then((result) =>
+      result.data
+        .filter(
+          (manga) =>
+            isGeneralTitle(manga) && belongsToCategory(manga, type),
+        )
+        .map((manga) =>
+          normalizeMangaForCategory(manga, type, "mangaball"),
+        ),
+    )
     .catch(async (primaryCause: unknown) => {
       try {
-        return (await getAllMangaLatest(page, limit)).mangas;
+        return (await getAllMangaLatest(page, limit, type)).mangas;
       } catch (fallbackCause) {
         throw new Error(
           `Manga browse is unavailable. Mangaball: ${describeFailure(primaryCause)}. AllManga: ${describeFailure(fallbackCause)}`,

@@ -22,6 +22,36 @@ const LANGUAGE_CODES: Record<string, string> = {
   comics: "en",
 };
 
+const CATEGORY_LANGUAGES: Record<string, string[]> = {
+  manga: ["ja", "jp"],
+  manhwa: ["ko", "kr"],
+  manhua: ["cn", "zh"],
+  comics: ["en"],
+};
+
+function filterCategoryResult(
+  result: unknown,
+  type?: string,
+  maxItems?: number,
+) {
+  if (!type || !result || typeof result !== "object") return result;
+  const data = (result as { data?: unknown }).data;
+  if (!Array.isArray(data)) return result;
+  const languages = CATEGORY_LANGUAGES[type];
+  if (!languages) return result;
+  return {
+    ...(result as Record<string, unknown>),
+    data: data
+      .filter((item) => {
+        if (!item || typeof item !== "object") return false;
+        const language = (item as { originalLanguage?: string }).originalLanguage
+          ?.toLowerCase();
+        return Boolean(language && languages.includes(language));
+      })
+      .slice(0, maxItems),
+  };
+}
+
 function fallbackManga(card: any, type?: string) {
   const id = `allmanga-${card.id}`;
   return {
@@ -94,17 +124,32 @@ const FEEDS: [path: string, summary: string, load: (query: Query) => Promise<unk
   [
     "/latest",
     "Get Latest Updated Manga",
-    (query) => mangaball.feed("recently-updated", { page: page(query), limit: limit(query, 24) }),
+    (query) =>
+      mangaball.feed("recently-updated", {
+        page: page(query),
+        limit: limit(query, 24),
+        type: mangaType(query.type),
+      }),
   ],
   [
     "/new-chap",
     "Get Manga with New Chapters",
-    (query) => mangaball.feed("recently-updated", { page: page(query), limit: limit(query, 24) }),
+    (query) =>
+      mangaball.feed("recently-updated", {
+        page: page(query),
+        limit: limit(query, 24),
+        type: mangaType(query.type),
+      }),
   ],
   [
     "/added",
     "Get Recently Added Manga",
-    (query) => mangaball.feed("recently-added", { page: page(query), limit: limit(query, 24) }),
+    (query) =>
+      mangaball.feed("recently-added", {
+        page: page(query),
+        limit: limit(query, 24),
+        type: mangaType(query.type),
+      }),
   ],
   [
     "/foryou",
@@ -164,14 +209,22 @@ export const mangaballRoutes = new Elysia({ prefix: "/mangaball" })
   )
   .get(
     "/search",
-    ({ query, set }) =>
-      respond(set, () =>
-        mangaball.search({
-          keyword: required(query.q, "q"),
-          page: page(query),
-          limit: limit(query, 24),
-        }),
-      ),
+    ({ query, set }) => {
+      const type = mangaType(query.type);
+      const requestedLimit = limit(query, 24);
+      return respond(set, async () =>
+        filterCategoryResult(
+          await mangaball.search({
+            keyword: required(query.q, "q"),
+            page: page(query),
+            limit: type ? Math.min(requestedLimit * 4, 100) : requestedLimit,
+            type,
+          }),
+          type,
+          requestedLimit,
+        ),
+      );
+    },
     doc("Search Manga by Title"),
   )
   .get(
@@ -237,17 +290,21 @@ for (const [path, summary, load] of FEEDS) {
             left.localeCompare(right),
           ),
         );
+        const type = mangaType(query.type);
         return withFallback(
-          () =>
-            Cache.remember(
-              `mangaball:feed:${path}:${queryKey}`,
-              FEED_CACHE_TTL,
-              () => load(query),
-            ).then(({ data }) => data),
+          async () =>
+            filterCategoryResult(
+              await Cache.remember(
+                `mangaball:feed:${path}:${queryKey}`,
+                FEED_CACHE_TTL,
+                () => load(query),
+              ).then(({ data }) => data),
+              type,
+            ),
           () =>
             path === "/tags"
               ? fallbackTags()
-              : fallbackFeed(query, mangaType(query.type)),
+              : fallbackFeed(query, type),
         );
       }),
     doc(summary),
@@ -267,17 +324,21 @@ for (const [path, summary, options] of BROWSE) {
           currentLimit,
         ]);
         return withFallback(
-          () =>
-            Cache.remember(
-              `mangaball:browse:${path}:${queryKey}`,
-              FEED_CACHE_TTL,
-              () =>
-                mangaball.search({
-                  ...options,
-                  page: currentPage,
-                  limit: currentLimit,
-                }),
-            ).then(({ data }) => data),
+          async () =>
+            filterCategoryResult(
+              await Cache.remember(
+                `mangaball:browse:${path}:${queryKey}`,
+                FEED_CACHE_TTL,
+                () =>
+                  mangaball.search({
+                    ...options,
+                    page: currentPage,
+                    limit: Math.min(currentLimit * 4, 100),
+                  }),
+              ).then(({ data }) => data),
+              options.type,
+              currentLimit,
+            ),
           () => fallbackFeed(query, options.type),
         );
       }),

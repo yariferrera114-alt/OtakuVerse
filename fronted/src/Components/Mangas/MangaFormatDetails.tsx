@@ -106,7 +106,7 @@ function MangaFormatDetails({ category }: { category: CatalogCategory }) {
       active = false;
     };
 
-    getMangaFormatDetails(id)
+    getMangaFormatDetails(id, category)
       .then((result) => {
         if (active) setResult({ id, detail: result });
       })
@@ -139,7 +139,7 @@ function MangaFormatDetails({ category }: { category: CatalogCategory }) {
           currentDetail.title,
           currentDetail.titleRomaji ?? "",
           currentDetail.titleNative ?? "",
-        ], language, category, currentDetail.chapters);
+        ], language, category);
         if (active) {
           if (result.allProvidersFailed) {
             setChapterState({

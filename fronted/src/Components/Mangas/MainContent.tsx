@@ -17,6 +17,9 @@ import ViewAllButton from "../Commun/ViewAllButton";
 import { filterMangasByCategoryAndAdult, hasChapters } from "../../api/manga.api";
 
 const pageSize = 24;
+
+// Class names for components
+const h1ClassName = "mb-3 text-3xl font-black tracking-tight";
 const featuredGenres = [
   { id: "fantasy", key: "catalogGenreFantasy", aliases: ["fantasy", "fantasía"] },
   { id: "action", key: "catalogGenreAction", aliases: ["action", "acción"] },
@@ -401,7 +404,7 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
           { name: t(category), path: `/${category}` },
         ]}
       />
-      <h1 className="mb-3 text-3xl font-black tracking-tight">{t(category)}</h1>
+      <h1 className={h1ClassName}>{t(category)}</h1>
       <p className="mb-6 max-w-3xl text-sm leading-6 text-[var(--app-muted)]">
         {t(`seoSections.${category}.intro`)}
       </p>
@@ -413,7 +416,7 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
             pageType="CollectionPage"
             noIndex={Boolean(linkedSearchQuery)}
           />
-          <h1 className="mb-3 text-3xl font-black tracking-tight">{t(category)}</h1>
+          <h1 className={h1ClassName}>{t(category)}</h1>
           <p className="mb-6 max-w-3xl text-sm leading-6 text-[var(--app-muted)]">
             {t(`seoSections.${category}.intro`)}
           </p>

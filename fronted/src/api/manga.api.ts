@@ -473,33 +473,6 @@ export async function getMangaFormatChapters(
   const params = new URLSearchParams({ section, mangaId });
   return request(`/manga/mangaball/format/chapters?${params}`);
 }
-  mangas: Manga[],
-  category: MangaCategory,
-): Manga[] {
-  const isAdultCategory = category === "adult";
-
-  return mangas
-    .filter((manga) => {
-      // For adult category, include all +18 content
-      if (isAdultCategory) {
-        return manga.is18plus !== false;
-      }
-
-      // For general categories, exclude +18 content
-      if (manga.is18plus) {
-        return false;
-      }
-
-      // Check category membership
-      return belongsToCategory(manga, category);
-    })
-    .sort((a, b) => {
-      // Sort by popularity/views first
-      const aViews = a.stats_count?.views ?? a.views ?? 0;
-      const bViews = b.stats_count?.views ?? b.views ?? 0;
-      return bViews - aViews;
-    });
-}
 
 /**
  * Checks if manga title contains adult keywords in title or genres.

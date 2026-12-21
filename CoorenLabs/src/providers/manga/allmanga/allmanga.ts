@@ -31,14 +31,15 @@ const ENTITIES: Record<string, string> = {
   nbsp: " ",
 };
 
-const CARD = "_id name englishName nativeName countryOfOrigin thumbnail score availableChapters";
+const CARD =
+  "_id name englishName nativeName countryOfOrigin thumbnail score availableChapters isAdult";
 const QUERIES = {
   popular: `query($type:VaildPopularTypeEnumType!,$size:Int!,$dateRange:Int,$page:Int,$allowAdult:Boolean,$allowUnknown:Boolean){queryPopular(type:$type,size:$size,dateRange:$dateRange,page:$page,allowAdult:$allowAdult,allowUnknown:$allowUnknown){total recommendations{anyCard{${CARD}}}}}`,
   search: `query($search:SearchInput,$limit:Int,$page:Int,$translationType:VaildTranslationTypeMangaEnumType,$countryOrigin:VaildCountryOriginEnumType){mangas(search:$search,limit:$limit,page:$page,translationType:$translationType,countryOrigin:$countryOrigin){pageInfo{total}edges{${CARD}}}}`,
   random: `query($format:String!){queryRandomRecommendation(format:$format){${CARD}}}`,
   tags: `query($page:Int,$limit:Int,$search:TagSearchInput){queryTags(page:$page,limit:$limit,search:$search){pageInfo{total}edges{name slug tagType mangaCount}}}`,
   tagList: `query($search:ListForTagInput!){queryListForTag(search:$search){edges{${CARD}}}}`,
-  manga: `query($_id:String!){manga(_id:$_id){_id name englishName nativeName thumbnail description authors genres status availableChapters availableChaptersDetail airedStart airedEnd}}`,
+  manga: `query($_id:String!){manga(_id:$_id){_id name englishName nativeName thumbnail description authors genres status isAdult countryOfOrigin availableChapters availableChaptersDetail airedStart airedEnd}}`,
 };
 
 type Query = keyof typeof QUERIES;
@@ -114,6 +115,7 @@ function toCards(list: any[] = []) {
       englishTitle: clean(card.englishName),
       nativeTitle: clean(card.nativeName),
       countryOrigin: card.countryOfOrigin || undefined,
+      isAdult: card.isAdult === true,
       cover: cover(card.thumbnail),
       score: card.score,
       availableChapters: card.availableChapters || { sub: 0, raw: 0 },
@@ -172,6 +174,26 @@ async function parseSearch(
     total: mangas?.pageInfo?.total || 0,
     page,
     results: toCards(mangas?.edges),
+  };
+}
+
+async function parseAdultSearch(
+  query: string,
+  page = 1,
+  filters: Record<string, unknown> = {},
+) {
+  const [general, adult] = await Promise.all([
+    parseSearch(query, page, filters, false),
+    parseSearch(query, page, filters, true),
+  ]);
+  const generalIds = new Set(general.results.map((item) => item.id));
+  return {
+    provider: LABEL,
+    total: adult.total,
+    page,
+    results: adult.results
+      .filter((item) => !generalIds.has(item.id))
+      .map((item) => ({ ...item, isAdult: true })),
   };
 }
 
@@ -246,6 +268,8 @@ async function parseDetail(id: string) {
     genres: (manga.genres ?? []).map((genre: string) => ({ genre, slug: genre })),
     authors: (manga.authors ?? []).map((author: string) => ({ author, slug: author })),
     status: manga.status || "Unknown",
+    countryOrigin: manga.countryOfOrigin,
+    isAdult: manga.isAdult === true,
     totalChapters: manga.availableChapters?.sub || 0,
     rawChapters: manga.availableChapters?.raw || 0,
     airedStart: manga.airedStart,
@@ -447,6 +471,7 @@ export const allmanga = {
   parseHome,
   parsePopular,
   parseSearch,
+  parseAdultSearch,
   parseRandom,
   parseTags,
   parseDetail,

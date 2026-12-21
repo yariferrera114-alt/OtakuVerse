@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { optimizeAniListImage } from "../../image";
 import { Link } from "../../navigation";
 
 interface MediaCardProps {
@@ -10,6 +11,7 @@ interface MediaCardProps {
   horizontal?: boolean;
   largePoster?: boolean;
   hideTitle?: boolean;
+  priority?: boolean;
 }
 
 function MediaCard({
@@ -21,8 +23,22 @@ function MediaCard({
   horizontal = false,
   largePoster = false,
   hideTitle = false,
+  priority = false,
 }: MediaCardProps) {
   const [failedImage, setFailedImage] = useState<string | null>(null);
+  const optimizedImage = optimizeAniListImage(image, "medium") ?? image ?? undefined;
+  const imageSizes = largePoster
+    ? "(max-width: 600px) 46vw, 280px"
+    : horizontal
+      ? "(max-width: 600px) 24vw, 5.5rem"
+      : "(max-width: 520px) 40vw, (max-width: 760px) 25vw, 14vw";
+  const imageSrcSet = optimizedImage?.includes("anilistcdn/media/")
+    ? [
+        `${optimizeAniListImage(optimizedImage, "small")} 100w`,
+        `${optimizeAniListImage(optimizedImage, "medium")} 230w`,
+        `${optimizeAniListImage(optimizedImage, "large")} 460w`,
+      ].join(", ")
+    : undefined;
 
   return (
     <article
@@ -40,20 +56,25 @@ function MediaCard({
         title={posterOnly ? title : undefined}
       >
         <div className={`media-card__poster [position:relative] [display:grid] [aspect-ratio:2_/_3] [place-items:center] [overflow:hidden] [background:linear-gradient(145deg,_color-mix(in_srgb,_var(--app-primary)_16%,_var(--app-surface)),_var(--app-background))] [&_img]:[width:100%] [&_img]:[height:100%] [&_img]:[object-fit:cover] [&_img]:[transition:transform_220ms_ease] [.media-card:hover_&_img]:[transform:scale(1.035)] [.light-novel-recent-grid_.media-card--horizontal_&]:[min-height:13.5rem] [.light-novel-recent-grid_.media-card--horizontal_&]:[aspect-ratio:2_/_3] max-[760px]:[.light-novel-recent-grid_.media-card--horizontal_&]:[min-height:0] [.series-recent-grid_&]:[aspect-ratio:2_/_3] [.media-card--horizontal_&]:[height:100%] [.media-card--horizontal_&]:[min-height:9.5rem] [.media-card--horizontal_&]:[aspect-ratio:auto] [.media-grid--list_&]:[grid-row:span_2] [.media-grid--list_&]:[aspect-ratio:2_/_3] ${horizontal ? "!h-auto !min-h-0 !w-full !min-w-0 !aspect-[2/3]" : ""}`}>
-          {image && failedImage !== image ? (
+          {optimizedImage && failedImage !== optimizedImage ? (
             <img
-              src={image}
+              src={optimizedImage}
+              srcSet={imageSrcSet}
+              sizes={imageSrcSet ? imageSizes : undefined}
               alt={title}
-              loading="lazy"
+              loading={priority ? "eager" : "lazy"}
+              fetchPriority={priority ? "high" : "auto"}
               decoding="async"
-              onError={() => setFailedImage(image)}
+              width={230}
+              height={325}
+              onError={() => setFailedImage(optimizedImage)}
             />
           ) : (
             <span className="media-card__poster-fallback [padding:1rem] [text-align:center]">
-              {hideTitle ? "◈" : title}
+              {hideTitle ? "▌^" : title}
             </span>
           )}
-          {image && !horizontal && (
+          {optimizedImage && !horizontal && (
             <span className="media-card__poster-title [position:absolute] [right:0] [bottom:0] [left:0] [display:-webkit-box] [overflow:hidden] [padding:1.5rem_0.65rem_0.6rem] [background:linear-gradient(180deg,_transparent,_rgba(0,_0,_0,_0.88))] [color:#fff] [font-size:0.72rem] [font-weight:700] [line-height:1.3] [text-overflow:ellipsis] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]">{title}</span>
           )}
         </div>

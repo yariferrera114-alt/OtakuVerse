@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { optimizeAniListImage } from "../../image";
 import {
-  getFilteredSeries,
   getPopularSeries,
   getRecentSeries,
-  getSeriesRecommendations,
 } from "../../api/series.api";
 import type {
   Series as SeriesItem,
-  SeriesEpisodeAudio,
   SeriesRecommendation,
 } from "../../interfaces/Series.interface";
 import Carousel from "../Commun/Carousel";
@@ -20,34 +18,12 @@ import { RecentSeriesPublications } from "../Commun/RecentPublications";
 import Seo from "../Commun/Seo";
 import ViewAllButton from "../Commun/ViewAllButton";
 
-const pageSize = 24;
+const pageSize = 30;
 const popularSize = 30;
-const FEATURED_SIZE = 12;
-const RECENT_SIZE = 12;
+const FEATURED_SIZE = 30;
+const RECENT_SIZE = 30;
 type AnimeSeason = "WINTER" | "SPRING" | "SUMMER" | "FALL";
 type AnimeLanding = "action" | "romance" | "season";
-const knownGenres = [
-  "Action",
-  "Adventure",
-  "Comedy",
-  "Drama",
-  "Fantasy",
-  "Horror",
-  "Mystery",
-  "Psychological",
-  "Romance",
-  "Sci-Fi",
-  "Slice of Life",
-  "Sports",
-  "Supernatural",
-  "Thriller",
-];
-const knownTags = ["Martial Arts", "Reincarnation"];
-
-interface SeriesFilterOption {
-  kind: "genre" | "tag";
-  value: string;
-}
 
 function getCurrentAnimeSeason(date = new Date()) {
   const seasons: AnimeSeason[] = ["WINTER", "SPRING", "SUMMER", "FALL"];
@@ -78,51 +54,6 @@ function getPageNumbers(currentPage: number, totalPages: number) {
     Math.max(1, totalPages - count + 1),
   );
   return Array.from({ length: count }, (_, index) => start + index);
-}
-
-function makeFilterOptions(series: SeriesItem[]): SeriesFilterOption[] {
-  const genres = new Set([
-    ...knownGenres,
-    ...series.flatMap((item) => item.genres ?? []),
-  ]);
-  const tags = new Set([
-    ...knownTags,
-    ...series.flatMap((item) =>
-      (item.tags ?? [])
-        .filter((tag) => !tag.isMediaSpoiler)
-        .map((tag) => tag.name),
-    ),
-  ]);
-
-  return [
-    ...[...genres].sort().map((value) => ({ kind: "genre" as const, value })),
-    ...[...tags].sort().map((value) => ({ kind: "tag" as const, value })),
-  ];
-}
-
-const DEFAULT_FILTER_OPTIONS = makeFilterOptions([]);
-
-function resolveFilterOption(
-  selected: string,
-  options: SeriesFilterOption[],
-): SeriesFilterOption | undefined {
-  const existing = options.find(
-    (option) => `${option.kind}:${option.value}` === selected,
-  );
-  if (existing) return existing;
-
-  const separator = selected.indexOf(":");
-  if (separator < 0) return undefined;
-  const kind = selected.slice(0, separator);
-  const value = selected.slice(separator + 1);
-  if ((kind === "genre" || kind === "tag") && value) {
-    return { kind, value };
-  }
-  return undefined;
-}
-
-function getFilterLabel(option: SeriesFilterOption) {
-  return option.value;
 }
 
 function getRecommendationSeries(item: SeriesRecommendation) {
@@ -159,57 +90,29 @@ function Series({ landing }: { landing?: AnimeLanding }) {
   const recommendationsSectionRef = useRef<HTMLElement>(null);
   const [recommendationsVisible, setRecommendationsVisible] = useState(false);
   const [showCatalog, setShowCatalog] = useState(Boolean(landing));
-  const [selectedAudio, setSelectedAudio] = useState<SeriesEpisodeAudio | "">("");
-  const [availableAudioById, setAvailableAudioById] = useState<
-    Record<number, SeriesEpisodeAudio[]>
-  >({});
-  const [selectedFilters, setSelectedFilters] = useState<string[]>(() => {
-    if (landing === "action") return ["genre:Action"];
-    if (landing === "romance") return ["genre:Romance"];
-    return [];
-  });
   const [page, setPage] = useState(1);
-  const loadOverview = useCallback(async () => {
-    const [recent, popular] = await Promise.allSettled([
-      getRecentSeries(1, RECENT_SIZE),
-      getPopularSeries(1, popularSize),
-    ]);
-    return {
-      recentPage: recent.status === "fulfilled" ? recent.value : null,
-      popularPage: popular.status === "fulfilled" ? popular.value : null,
-      recentError:
-        recent.status === "rejected"
-          ? recent.reason instanceof Error
-            ? recent.reason.message
-            : String(recent.reason)
-          : null,
-      popularError:
-        popular.status === "rejected"
-          ? popular.reason instanceof Error
-            ? popular.reason.message
-            : String(popular.reason)
-          : null,
-    };
-  }, []);
-  const overviewQuery = useQuery({
-    queryKey: ["anime-overview"],
-    queryFn: loadOverview,
+  const popularQuery = useQuery({
+    queryKey: ["anime-popular"],
+    queryFn: () => getPopularSeries(1, popularSize),
+    enabled: !landing,
+  });
+  const recentQuery = useQuery({
+    queryKey: ["anime-recent"],
+    queryFn: () => getRecentSeries(1, 50),
     enabled: !landing,
   });
   const popularSeries = useMemo(
     () =>
-      overviewQuery.data?.popularPage?.results.slice(0, FEATURED_SIZE) ?? [],
-    [overviewQuery.data?.popularPage],
+      popularQuery.data?.results.slice(0, FEATURED_SIZE) ?? [],
+    [popularQuery.data],
   );
-  const filterOptions = useMemo(
-    () =>
-      popularSeries.length > 0
-        ? makeFilterOptions(popularSeries)
-        : DEFAULT_FILTER_OPTIONS,
-    [popularSeries],
-  );
-  const popularLoading = !landing && overviewQuery.isPending;
-  const popularError = overviewQuery.data?.popularError ?? null;
+  const popularLoading = !landing && popularQuery.isPending;
+  const popularError =
+    popularQuery.error instanceof Error
+      ? popularQuery.error.message
+      : popularQuery.error
+        ? t("unknownError")
+        : null;
   const seedId = popularSeries[0]?.id;
   const fallbackRecommendations = useMemo(
     () =>
@@ -222,21 +125,10 @@ function Series({ landing }: { landing?: AnimeLanding }) {
         })),
     [popularSeries, seedId],
   );
-  const loadRecommendations = useCallback(async () => {
-    if (seedId === undefined) return [];
-    const result = await getSeriesRecommendations(
-      seedId,
-      1,
-      FEATURED_SIZE,
-    );
-    const recommendations = result.recommendations.filter(
-      (recommendation) =>
-        recommendation.mediaRecommendation.isAdult !== true,
-    );
-    return recommendations.length > 0
-      ? recommendations
-      : fallbackRecommendations;
-  }, [fallbackRecommendations, seedId]);
+  const loadRecommendations = useCallback(
+    () => fallbackRecommendations,
+    [fallbackRecommendations],
+  );
   const recommendationsQuery = useQuery({
     queryKey: ["anime-recommendations", seedId],
     queryFn: loadRecommendations,
@@ -258,53 +150,25 @@ function Series({ landing }: { landing?: AnimeLanding }) {
   const recentSeries = useMemo(
     () =>
       sortRecentSeries(
-        overviewQuery.data?.recentPage?.results ??
-          overviewQuery.data?.popularPage?.results ??
-          [],
+        (recentQuery.data?.results ?? []).filter(
+          (series) =>
+            (series.episodes ?? 0) > 0 || !!series.nextAiringEpisode,
+        ),
       ).slice(0, RECENT_SIZE),
-    [overviewQuery.data],
+    [recentQuery.data],
   );
-  const recentLoading = !landing && overviewQuery.isPending;
+  const recentLoading = !landing && recentQuery.isPending;
   const recentError =
-    overviewQuery.data?.recentError && recentSeries.length > 0
-      ? t("catalogFallbackNotice", {
-          detail: overviewQuery.data.recentError,
-        })
-      : overviewQuery.data?.recentError ?? null;
-  const selectedFiltersKey = selectedFilters.join(",");
-  const seasonFilterKey =
-    landing === "season"
-      ? `${currentSeason.season}:${currentSeason.year}`
-      : "";
-  const catalogKey = showCatalog
-    ? `${page}:${selectedFiltersKey}:${seasonFilterKey}`
-    : null;
-  const loadCatalog = useCallback(async () => {
-    const options = selectedFiltersKey
-      .split(",")
-      .filter(Boolean)
-      .map((selected) => resolveFilterOption(selected, filterOptions))
-      .filter(
-        (option): option is SeriesFilterOption => option !== undefined,
-      );
-    return getFilteredSeries(page, pageSize, {
-      genres: options
-        .filter((option) => option.kind === "genre")
-        .map((option) => option.value),
-      tags: options
-        .filter((option) => option.kind === "tag")
-        .map((option) => option.value),
-      ...(landing === "season"
-        ? { season: currentSeason.season, year: currentSeason.year }
-        : {}),
-    });
-  }, [
-    currentSeason,
-    filterOptions,
-    landing,
-    page,
-    selectedFiltersKey,
-  ]);
+    recentQuery.error instanceof Error
+      ? recentQuery.error.message
+      : recentQuery.error
+        ? t("unknownError")
+        : null;
+  const catalogKey = showCatalog ? String(page) : null;
+  const loadCatalog = useCallback(
+    () => getRecentSeries(page, pageSize),
+    [page],
+  );
   const catalogQuery = useQuery({
     queryKey: ["anime-catalog", catalogKey],
     queryFn: loadCatalog,
@@ -320,50 +184,9 @@ function Series({ landing }: { landing?: AnimeLanding }) {
         : null;
   const catalogLoading =
     catalogQuery.isPending || catalogQuery.isFetching;
-  const reportAvailableAudio = useCallback(
-    (seriesId: number, audioTypes: SeriesEpisodeAudio[]) => {
-      setAvailableAudioById((current) => {
-        const previous = current[seriesId];
-        if (
-          previous &&
-          previous.length === audioTypes.length &&
-          previous.every((audio) => audioTypes.includes(audio))
-        ) {
-          return current;
-        }
-        return { ...current, [seriesId]: audioTypes };
-      });
-    },
-    [],
-  );
-  const availableAudio = useMemo(
-    () =>
-      [
-        ...new Set(
-          Object.values(availableAudioById).flatMap((audioTypes) => audioTypes),
-        ),
-      ].sort(),
-    [availableAudioById],
-  );
-  const matchingCategorySeries = (catalogPage?.results ?? []).filter((series) =>
-    selectedFilters.every((selected) => {
-      const option = resolveFilterOption(selected, filterOptions);
-      if (!option) return true;
-      if (option.kind === "genre") {
-        return series.genres?.includes(option.value) ?? false;
-      }
-      return (
-        series.tags?.some(
-          (tag) => !tag.isMediaSpoiler && tag.name === option.value,
-        ) ?? false
-      );
-    }),
-  );
-  const visibleCatalogSeries = matchingCategorySeries.filter(
+  const visibleCatalogSeries = (catalogPage?.results ?? []).filter(
     (series) =>
-      !selectedAudio ||
-      availableAudioById[series.id] === undefined ||
-      availableAudioById[series.id].includes(selectedAudio),
+      (series.episodes ?? 0) > 0 || !!series.nextAiringEpisode,
   );
 
   useEffect(() => {
@@ -408,7 +231,7 @@ function Series({ landing }: { landing?: AnimeLanding }) {
     largePoster = false,
   ) => {
     const title = getSeriesTitle(series, language);
-    const cover = series.coverImage?.extraLarge ?? series.coverImage?.large;
+    const cover = optimizeAniListImage(series.coverImage?.large ?? series.coverImage?.extraLarge, "large");
 
     return (
       <MediaCard
@@ -425,7 +248,6 @@ function Series({ landing }: { landing?: AnimeLanding }) {
             seriesId={series.id}
             title={title}
             language={language}
-            onAudioAvailable={reportAvailableAudio}
           />
         )}
       </MediaCard>
@@ -526,86 +348,6 @@ function Series({ landing }: { landing?: AnimeLanding }) {
         </>
       ) : (
         <>
-          <div className={"media-catalog__filters [background:color-mix(in_srgb,_var(--app-surface)_76%,_transparent)] [color:var(--app-text)] [display:grid] [flex-wrap:wrap] [align-items:start] [gap:0.65rem] [margin:0] [&_label]:[display:grid] [&_label]:[flex-wrap:wrap] [&_label]:[align-items:center] [&_label]:[gap:0.45rem] [border:1px_solid_color-mix(in_srgb,_var(--app-muted)_16%,_transparent)] [border-radius:5px] [padding:1rem] [&_label]:[color:var(--app-muted)] [&_label]:[font-size:0.88rem] [&_label]:[font-weight:600] [&_select]:[border-color:color-mix(in_srgb,_var(--app-muted)_24%,_transparent)] [&_select]:[border-radius:0.7rem] [&_select]:[padding:0.65rem_0.8rem] [&_select]:[background:var(--app-background)] [grid-template-columns:minmax(0,_1fr)_auto] [&_select]:[min-width:8rem] [&_[role=\"alert\"}]]:[grid-column:1_/_-1] max-[760px]:[grid-template-columns:minmax(0,_1fr)] max-[760px]:[&_[role=\"alert\"]]:[grid-column:1] max-[520px]:[&_label]:[flex:1_1_8rem] max-[520px]:[&_label_select]:[width:100%]"}>
-            {(["genre", "tag"] as const).map((kind) => (
-              <fieldset className="media-catalog__multi-filter [flex:1_1_100%] [min-width:0] [margin:0] [border:0] [padding:0] [&_legend]:[margin-bottom:0.45rem] [&_legend]:[color:var(--app-muted)] [&_legend]:[font-size:0.88rem] [&_legend]:[font-weight:650] [.media-catalog__filters_&]:[grid-column:1] [.media-catalog__filters_&]:[min-width:0] max-[760px]:[.media-catalog__filters_&]:[grid-column:1]" key={kind}>
-                <legend>{t(kind === "genre" ? "genre" : "theme")}</legend>
-                <div className="media-catalog__multi-filter-options [display:grid] [max-height:13rem] [flex-wrap:wrap] [gap:0.4rem] [overflow-y:auto] [padding:0.1rem_0.25rem_0.1rem_0.1rem] [grid-template-columns:repeat(auto-fill,_minmax(8.5rem,_1fr))] [align-content:start]">
-                  {filterOptions
-                    .filter((option) => option.kind === kind)
-                    .map((option) => {
-                      const key = `${option.kind}:${option.value}`;
-                      const isSelected = selectedFilters.includes(key);
-                      const isRequiredLandingFilter =
-                        option.kind === "genre" &&
-                        ((landing === "action" && option.value === "Action") ||
-                          (landing === "romance" &&
-                            option.value === "Romance"));
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          className={`media-catalog__multi-filter-option${isSelected ? " is-active [.media-catalog__multi-filter-option&]:[border-color:color-mix(in_srgb,_var(--app-primary)_52%,_transparent)] [.media-catalog__multi-filter-option&]:[background:color-mix(in_srgb,_var(--app-primary)_16%,_var(--app-surface))] [.media-catalog__multi-filter-option&]:[color:var(--app-primary)] [.media-catalog__genre-list_button&]:[border-color:color-mix(in_srgb,_var(--app-primary)_24%,_transparent)] [.media-catalog__genre-list_button&]:[background:color-mix(in_srgb,_var(--app-primary)_11%,_transparent)] [.media-catalog__genre-list_button&]:[color:var(--app-primary)]" : ""}`}
-                          aria-pressed={isSelected}
-                          disabled={isRequiredLandingFilter}
-                          onClick={() => {
-                            setSelectedFilters((current) =>
-                              isSelected
-                                ? current.filter((value) => value !== key)
-                                : [...current, key],
-                            );
-                            setPage(1);
-                          }}
-                        >
-                          {getFilterLabel(option)}
-                        </button>
-                      );
-                    })}
-                </div>
-              </fieldset>
-            ))}
-            {selectedFilters.length > 0 && (
-              <button
-                type="button"
-                className="media-catalog__clear [grid-column:2] [justify-self:end] [color:var(--app-secondary)] max-[760px]:[.media-catalog__filters_&]:[grid-column:1]"
-                onClick={() => {
-                  setSelectedFilters(
-                    landing === "action"
-                      ? ["genre:Action"]
-                      : landing === "romance"
-                        ? ["genre:Romance"]
-                        : [],
-                  );
-                  setPage(1);
-                }}
-              >
-                {t("allGenres")}
-              </button>
-            )}
-            {availableAudio.length > 0 && (
-              <label>
-                {t("language")}
-                <select
-                  value={selectedAudio}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setSelectedAudio(
-                      value === "sub" || value === "dub" || value === "raw"
-                        ? value
-                        : "",
-                    );
-                  }}
-                >
-                  <option value="">{t("allLanguages")}</option>
-                  {availableAudio.map((audio) => (
-                    <option key={audio} value={audio}>
-                      {t(`audio${audio[0].toUpperCase()}${audio.slice(1)}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
           {catalogLoading && <MediaGridSkeleton count={12} />}
           {catalogError && (
             <p role="status">{t("catalogUnavailable")}</p>

@@ -34,6 +34,7 @@ interface PlayerRouteData {
   stream: AnimelokStream;
   playback: { audio: string; streams: EpisodeVideoSource[] } | null;
   playbackNotFound: boolean;
+  legalEpisode?: { url: string; site: string } | null;
 }
 
 interface PlayerRouteError {
@@ -54,6 +55,22 @@ function getSeriesTitle(
   id: string,
 ) {
   return title.english ?? title.romaji ?? title.native ?? `Series ${id}`;
+}
+
+function legalEpisodeFor(
+  series: NonNullable<Awaited<ReturnType<typeof getSeriesDetails>>>,
+  number: number,
+) {
+  const candidates = series.streamingEpisodes ?? [];
+  const episode = candidates.find((item) =>
+    new RegExp(`(?:ep(?:isode)?|#|e)\\s*0*${number}(?!\\d)`, "i").test(
+      item.title ?? "",
+    ),
+  ) ?? candidates[number - 1];
+  if (!episode || !URL.canParse(episode.url)) return null;
+  const url = new URL(episode.url);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  return { url: episode.url, site: episode.site?.trim() || url.hostname };
 }
 
 function makeEpisodeChoices(
@@ -233,6 +250,7 @@ function EpisodePlayer() {
             providerResult.status === "rejected" &&
             providerResult.reason instanceof RequestError &&
             providerResult.reason.status === 404,
+          legalEpisode: legalEpisodeFor(series, episodeNumber),
         });
         setStreamIndex(0);
         if (filterSeriesId.current !== id) {
@@ -662,11 +680,24 @@ function EpisodePlayer() {
             )}
           </>
         ) : (
-          <p role="status">
-            {selectedAudioLanguage || selectedSubtitleLanguage
-              ? t("noMatchingEpisodeVersion")
-              : t("noEpisodeSources")}
-          </p>
+          <>
+            <p role="status">
+              {selectedAudioLanguage || selectedSubtitleLanguage
+                ? t("noMatchingEpisodeVersion")
+                : t("noEpisodeSources")}
+            </p>
+            {routeData.legalEpisode && (
+              <p>
+                <a
+                  href={routeData.legalEpisode.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t("legalEpisodeLink", { site: routeData.legalEpisode.site })}
+                </a>
+              </p>
+            )}
+          </>
         )}
       </section>
       <section className="episode-player__episodes [margin-top:1.25rem]">

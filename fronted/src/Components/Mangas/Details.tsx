@@ -123,7 +123,7 @@ function ProfileDetails() {
         slug,
         "all",
         chapterPage,
-        requestedCategory !== "adult",
+        requestedCategory === "adult",
       );
     }
   }, [chapterPage, id, mangaDetails, nombre, requestedCategory]);

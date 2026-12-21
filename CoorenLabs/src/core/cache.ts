@@ -13,7 +13,7 @@ interface MemoryEntry {
 }
 
 const MEMORY_CACHE_LIMIT = 500;
-const STALE_CACHE_MS = 15 * 60 * 1000;
+const STALE_CACHE_MS = 0;
 const MEMORY_CACHE_MS = 60 * 1000;
 const memoryCache = new Map<string, MemoryEntry>();
 const inFlight = new Map<string, Promise<{ data: unknown; cached: boolean }>>();

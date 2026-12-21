@@ -134,8 +134,7 @@ export function RecentMangaPublications({
         mangaId,
         3,
         "all",
-        category !== "adult",
-        title,
+        category === "adult",
       ),
     [category, mangaId, title],
   );

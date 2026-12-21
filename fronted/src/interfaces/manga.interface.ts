@@ -30,6 +30,7 @@ export interface Manga {
   provider?: string;
   providerId?: string;
   ageRating?: string;
+  contentRating?: string;
   title_alter?: string[];
   authors?: {
     authors: string;
@@ -55,7 +56,7 @@ export interface MangaChapter {
 }
 
 export type MangaChapterProviderName =
-  | "mangaball"
+  | "mangadex"
   | "allmanga"
   | "atsu"
   | "mangapill"

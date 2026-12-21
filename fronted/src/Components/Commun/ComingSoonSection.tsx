@@ -3,7 +3,38 @@ import { useTranslation } from "react-i18next";
 import { Link } from "../../navigation";
 import type { ComingSoonMedia } from "../../interfaces/Series.interface";
 import { useComingSoonMediaQuery } from "../../query/content";
+import { optimizeAniListImage } from "../../image";
 import { SkeletonBlock } from "./LoadingSkeleton";
+
+const artworkImageSizes = "(max-width: 760px) 180px, 460px";
+
+function artworkImage(item: ComingSoonMedia): string | undefined {
+  return (
+    optimizeAniListImage(item.banner, "large") ??
+    optimizeAniListImage(item.poster, "large")
+  );
+}
+
+function artworkImageSrcSet(item: ComingSoonMedia): string | undefined {
+  const src = artworkImage(item);
+  if (
+    !src?.includes("anilistcdn/media/") ||
+    !/\/cover\/(small|medium|large|extraLarge)\//.test(src)
+  ) {
+    return undefined;
+  }
+
+  const small = optimizeAniListImage(src, "small");
+  const medium = optimizeAniListImage(src, "medium");
+  const large = optimizeAniListImage(src, "large");
+  if (!small || !medium || !large) return undefined;
+
+  return [
+    `${small} 100w`,
+    `${medium} 230w`,
+    `${large} 460w`,
+  ].join(", ");
+}
 
 function ComingSoonCarousel({
   items,
@@ -14,7 +45,43 @@ function ComingSoonCarousel({
 }) {
   const { t } = useTranslation();
   const [activeIndex, setActiveIndex] = useState(0);
+  const [artworkIndex, setArtworkIndex] = useState(0);
   const current = items[activeIndex];
+  const artwork = items[artworkIndex] ?? current;
+  const artworkSrc = artworkImage(artwork);
+  const artworkSrcSet = artworkImageSrcSet(artwork);
+
+  useEffect(() => {
+    if (activeIndex === artworkIndex) return;
+
+    const nextArtwork = items[activeIndex];
+    const src = nextArtwork && artworkImage(nextArtwork);
+    if (!src) return;
+
+    let cancelled = false;
+    const image = new Image();
+    image.fetchPriority = "low";
+    const srcSet = nextArtwork && artworkImageSrcSet(nextArtwork);
+    if (srcSet) {
+      image.sizes = artworkImageSizes;
+      image.srcset = srcSet;
+    }
+    image.onload = () => {
+      if (!cancelled) setArtworkIndex(activeIndex);
+    };
+    image.onerror = () => {
+      if (!cancelled) {
+        console.error("Failed to load coming-soon artwork:", src);
+      }
+    };
+    image.src = src;
+
+    return () => {
+      cancelled = true;
+      image.onload = null;
+      image.onerror = null;
+    };
+  }, [activeIndex, artworkIndex, items]);
 
   useEffect(() => {
     if (items.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -62,18 +129,10 @@ function ComingSoonCarousel({
     : null;
   const contentCategory =
     current.contentType === "MANGA"
-        ? current.type === "NOVEL" || current.type === "LIGHT_NOVEL"
-          ? "lightNovels"
-          : current.countryOfOrigin === "KR"
-            ? "manhwa"
-            : current.countryOfOrigin === "CN"
-              ? "manhua"
-              : current.countryOfOrigin === "US" || current.countryOfOrigin === "GB"
-                ? "comics"
-                : "manga"
+      ? current.primaryCategory ?? "manga"
         : "anime";
   const mangaRouteCategory =
-    contentCategory === "lightNovels" ? "manga" : contentCategory;
+    contentCategory === "lightNovels" ? "novelas" : contentCategory;
   const statusLabel = current.status
     ? current.status.toLowerCase().includes("not yet") ||
       current.status.toLowerCase().includes("announced")
@@ -102,25 +161,28 @@ function ComingSoonCarousel({
     >
       <img
         className="absolute inset-0 h-full w-full scale-105 object-cover opacity-60 blur-sm"
-        src={current.banner || current.poster}
+        src={artworkSrc}
+        srcSet={artworkSrcSet}
+        sizes={artworkSrcSet ? artworkImageSizes : undefined}
         alt=""
         aria-hidden="true"
         decoding="async"
         fetchPriority="high"
       />
-      {items.map((item, index) =>
-        index !== activeIndex && index !== (activeIndex + 1) % items.length ? null : (
-          <img
-            key={item.id}
-            className={`coming-soon-hero__art absolute inset-0 h-full w-full object-contain object-right transition-opacity duration-700 ${index === activeIndex ? "opacity-100" : "pointer-events-none opacity-0"}`}
-            src={item.banner || item.poster}
-            alt=""
-            aria-hidden="true"
-            loading={index === activeIndex ? "eager" : "lazy"}
-            decoding="async"
-            fetchPriority={index === activeIndex ? "high" : "auto"}
-          />
-        ),
+      {artworkSrc && (
+        <img
+          className="coming-soon-hero__art absolute inset-0 h-full w-full object-contain object-right"
+          src={artworkSrc}
+          srcSet={artworkSrcSet}
+          sizes={artworkSrcSet ? artworkImageSizes : undefined}
+          alt=""
+          aria-hidden="true"
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
+          width={1200}
+          height={600}
+        />
       )}
       <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-black/10" />
       <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/5" />

@@ -34,7 +34,11 @@ const nextConfig: NextConfig = {
     ? {
         async redirects() {
           return [
-            { source: "/anime", destination: "/animes", permanent: true },
+            {
+              source: "/anime/:path*",
+              destination: "/animes/:path*",
+              permanent: true,
+            },
             { source: "/mangas", destination: "/manga", permanent: true },
           ];
         },

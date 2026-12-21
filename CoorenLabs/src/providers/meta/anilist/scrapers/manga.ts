@@ -20,8 +20,10 @@ export async function scrapeMangaDetail(id: number) {
     chapters: media.chapters,
     volumes: media.volumes,
     genres: media.genres || [],
+    tags: (media.tags ?? []).map((tag: any) => tag.name).filter(Boolean),
     averageScore: media.averageScore,
     countryOfOrigin: media.countryOfOrigin,
+    isAdult: media.isAdult === true,
     source: media.source,
     startDate: media.startDate,
     endDate: media.endDate,
@@ -38,6 +40,10 @@ export async function scrapeMangaDetail(id: number) {
             poster: presented.poster,
             format: recommendation.format,
             countryOfOrigin: recommendation.countryOfOrigin,
+            isAdult: recommendation.isAdult === true,
+            tags: (recommendation.tags ?? [])
+              .map((tag: any) => tag.name)
+              .filter(Boolean),
           },
         ];
       },

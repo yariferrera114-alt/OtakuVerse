@@ -198,7 +198,11 @@ export class Miruro {
       );
       return {
         ...paged(data.Page?.pageInfo, page, perPage),
-        results: data.Page?.media || [],
+        results: (data.Page?.media || []).filter(
+          (item: any) =>
+            item.format !== "MOVIE" &&
+            ((item.episodes ?? 0) > 0 || item.nextAiringEpisode),
+        ),
       };
     } catch (err) {
       Logger.error(`[Miruro] search failed: ${String(err)}`);
@@ -320,7 +324,11 @@ export class Miruro {
       );
       return {
         ...paged(data.Page?.pageInfo, page, perPage),
-        results: data.Page?.media || [],
+        results: (data.Page?.media || []).filter(
+          (item: any) =>
+            item.format !== "MOVIE" &&
+            ((item.episodes ?? 0) > 0 || item.nextAiringEpisode),
+        ),
       };
     } catch (err) {
       Logger.error(`[Miruro] ${sort} collection failed: ${String(err)}`);
@@ -568,21 +576,23 @@ export class Miruro {
       return {
         id: entry.id,
         anilistId: Number(anilistId),
-        episodes: data.map((ep) => ({
-          id: `watch/all/${Number(anilistId)}/all/${ep.episode_number}`,
-          number: ep.episode_number,
-          title: ep.title,
-          description: ep.synopsis,
-          image: ep.thumbnail_url,
-          airDate: ep.aired_on,
-          duration: ep.duration_seconds,
-          filler: ep.canon_type === "filler",
-          skipTimes: (ep.skip_times ?? []).map((skip) => ({
-            type: skip.kind,
-            start: skip.start_seconds,
-            end: skip.end_seconds,
+        episodes: data
+          .filter((ep) => Number.isFinite(ep.episode_number) && ep.episode_number > 0)
+          .map((ep) => ({
+            id: `watch/all/${Number(anilistId)}/all/${ep.episode_number}`,
+            number: ep.episode_number,
+            title: ep.title,
+            description: ep.synopsis,
+            image: ep.thumbnail_url,
+            airDate: ep.aired_on,
+            duration: ep.duration_seconds,
+            filler: ep.canon_type === "filler",
+            skipTimes: (ep.skip_times ?? []).map((skip) => ({
+              type: skip.kind,
+              start: skip.start_seconds,
+              end: skip.end_seconds,
+            })),
           })),
-        })),
       };
     } catch (err) {
       Logger.error(`[Miruro] episodes failed for ${anilistId}: ${String(err)}`);

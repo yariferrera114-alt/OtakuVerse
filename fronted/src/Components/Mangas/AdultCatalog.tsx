@@ -125,13 +125,13 @@ function AdultCatalogContent() {
   const recommendations = useMemo(() => {
     if (recommendedItems.length > 0) {
       return [...new Map(recommendedItems.map((manga) => [manga._id, manga])).values()]
-        .slice(0, 12);
+        .slice(0, 30);
     }
     const seed = popular[0];
     const candidates = [
       ...new Map([...popular, ...recent].map((manga) => [manga._id, manga])).values(),
     ].filter((manga) => manga._id !== seed?._id);
-    if (!seed) return candidates.slice(0, 12);
+    if (!seed) return candidates.slice(0, 30);
     const genres = new Set(
       [...(seed.genres ?? []), ...(seed.tags ?? [])]
         .map((item) => item.id_tags ?? item.name ?? item.tag)
@@ -150,7 +150,7 @@ function AdultCatalogContent() {
       }))
       .sort((left, right) => right.score - left.score)
       .map(({ manga }) => manga)
-      .slice(0, 12);
+      .slice(0, 30);
   }, [popular, recent, recommendedItems]);
   const featuredAdult = popular[0] ?? recent[0] ?? recommendations[0];
 
@@ -165,8 +165,8 @@ function AdultCatalogContent() {
   useEffect(() => {
     let active = true;
     Promise.allSettled([
-      getAdultMangas("popular", category, 12),
-      getAdultMangas("recommended", category, 12),
+      getAdultMangas("popular", category, 30),
+      getAdultMangas("recommended", category, 30),
       getAdultMangas("recent", category, 30),
     ])
       .then(([popularResult, recommendedResult, recentResult]) => {

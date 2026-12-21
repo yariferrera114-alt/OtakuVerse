@@ -4,17 +4,27 @@ import type {
     SeriesEpisodeProviderName,
     SeriesEpisodesResponse,
     ComingSoonMedia,
-    SeriesCoverImage,
-    SeriesDate,
-    SeriesDetailRecommendation,
     SeriesDetail,
-    SeriesRelation,
-    SeriesTitle,
+    SeriesRecommendation,
     SeriesPage,
     SeriesRecommendationsPage,
     MangaFormatDetail,
 } from "../interfaces/Series.interface";
+import {
+  ANIME_CATALOG_QUERY,
+  ANIME_DETAIL_QUERY,
+  COMING_SOON_QUERY,
+  MANGA_FORMAT_CATALOG_QUERY,
+  MANGA_FORMAT_DETAIL_QUERY,
+  anilistPageToSeriesPage,
+  normalizeAniListDetail,
+  normalizeComingSoon,
+  normalizeMangaFormatDetail,
+  normalizeMangaFormatItem,
+  queryAniList,
+} from "./anilist";
 import { API_URL } from "./baseUrl";
+import { isAdultManga, mangaCategoryOf } from "./manga-category";
 import { cachedRequest, fetchJson } from "./request-cache";
 
 export const EPISODE_PROVIDERS: SeriesEpisodeProviderName[] = [
@@ -76,6 +86,26 @@ export interface ProviderEpisodePlayback {
   streams: EpisodeVideoSource[];
 }
 
+const BLOCKED_SERIES_TITLES = new Set(["ocha-ken: chobitto monogatari","ocha-ken chobitto monogatari","gelpiyo 2","gelpiyo2","azur promilia anime pvs","azur promilia","demvamps","hotaru no yomeiri: choitashi","hotaru no yomeiri choitashi"].map((value) => value.normalize("NFKD").replace(/[\p{M}]/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()));
+
+function isBlockedSeriesTitle(value?: string | null): boolean {
+  const normalized = (value ?? "").normalize("NFKD").replace(/[\p{M}]/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return normalized.length > 0 && BLOCKED_SERIES_TITLES.has(normalized);
+}
+
+type SeriesTitleLike = { english?: string | null; romaji?: string | null; native?: string | null; userPreferred?: string | null } | string | null | undefined;
+type SeriesItemLike = { title?: SeriesTitleLike; name?: string | null };
+
+function filterBlockedSeries<T extends SeriesItemLike>(items: T[]): T[] {
+  return items.filter((item) => {
+    const title = item.title;
+    const candidates: Array<string | null | undefined> = typeof title === "string"
+      ? [title, item.name]
+      : [title?.english, title?.romaji, title?.native, title?.userPreferred, item.name];
+    return !candidates.some((candidate) => typeof candidate === "string" && isBlockedSeriesTitle(candidate));
+  });
+}
+
 const episodeCache = new Map<
   string,
   { expiresAt: number; promise: Promise<SeriesEpisodeProvider[]> }
@@ -102,83 +132,38 @@ interface AnimelokEpisode {
   thumbnail?: string;
 }
 
-type RawSeriesDetail = Omit<SeriesDetail, "relations" | "recommendations"> & {
-  relations?: {
-    edges?: {
-      relationType?: string;
-      node?: {
-        id?: number;
-        title?: SeriesTitle | null;
-        coverImage?: SeriesCoverImage | null;
-        format?: string | null;
-        type?: string | null;
-        status?: string | null;
-        episodes?: number | null;
-        season?: string | null;
-        seasonYear?: number | null;
-        startDate?: SeriesDate | null;
-      } | null;
-    }[];
-  } | null;
-  recommendations?: {
-    nodes?: {
-      mediaRecommendation?: {
-        id?: number;
-        title?: SeriesTitle | null;
-        coverImage?: SeriesCoverImage | null;
-        format?: string | null;
-        status?: string | null;
-        episodes?: number | null;
-        averageScore?: number | null;
-      } | null;
-    }[];
-  } | null;
-};
-
-function mediaTitle(title?: SeriesTitle | null) {
-  return title?.english ?? title?.romaji ?? title?.native ?? "";
+interface AniListBrowseOptions {
+  sort?: string | string[];
+  search?: string;
+  season?: "WINTER" | "SPRING" | "SUMMER" | "FALL";
+  seasonYear?: number;
+  genres?: string[];
+  tags?: string[];
+  excludeGenres?: string[];
 }
 
-function normalizeSeriesDetail(raw: RawSeriesDetail): SeriesDetail {
-  const relations: SeriesRelation[] =
-    raw.relations?.edges?.flatMap(({ relationType, node }) => {
-      if (!node?.id || node.format === "MOVIE") return [];
-      return [
-        {
-          relationType: relationType ?? "",
-          id: node.id,
-          title: mediaTitle(node.title) || `Series ${node.id}`,
-          poster: node.coverImage?.extraLarge ?? node.coverImage?.large ?? undefined,
-          format: node.format,
-          type: node.type,
-          status: node.status,
-          episodes: node.episodes,
-          season: node.season,
-          seasonYear: node.seasonYear ?? node.startDate?.year,
-        },
-      ];
-    }) ?? [];
-  const recommendations: SeriesDetailRecommendation[] =
-    raw.recommendations?.nodes?.flatMap(({ mediaRecommendation }) => {
-      if (!mediaRecommendation?.id || mediaRecommendation.format === "MOVIE") return [];
-      return [
-        {
-          id: mediaRecommendation.id,
-          title:
-            mediaTitle(mediaRecommendation.title) ||
-            `Series ${mediaRecommendation.id}`,
-          poster:
-            mediaRecommendation.coverImage?.extraLarge ??
-            mediaRecommendation.coverImage?.large ??
-            undefined,
-          format: mediaRecommendation.format ?? undefined,
-          status: mediaRecommendation.status ?? undefined,
-          episodes: mediaRecommendation.episodes,
-          averageScore: mediaRecommendation.averageScore,
-        },
-      ];
-    }) ?? [];
-  return { ...raw, relations, recommendations };
+function getAniListBrowse(
+  page: number,
+  perPage: number,
+  options: AniListBrowseOptions = {},
+): Promise<SeriesPage> {
+  const sort = Array.isArray(options.sort)
+    ? options.sort
+    : [options.sort ?? "POPULARITY_DESC"];
+  return queryAniList<unknown>(ANIME_CATALOG_QUERY, {
+    page,
+    perPage,
+    sort,
+    search: options.search?.trim() || undefined,
+    season: options.season ?? undefined,
+    seasonYear: options.seasonYear ?? undefined,
+    genres: options.genres?.length ? options.genres : undefined,
+    tags: options.tags?.length ? options.tags : undefined,
+    excludeGenres: options.excludeGenres?.length ? options.excludeGenres : undefined,
+  }).then((data) => {
+    const result = anilistPageToSeriesPage(data, page, perPage);
+    return { ...result, results: filterBlockedSeries(result.results) };
+  });
 }
 
 function normalizeEpisodeProviders(response: SeriesEpisodesResponse) {
@@ -239,47 +224,43 @@ function getAnimelokEpisodes(
 
 async function request<T>(
   path: string,
-  timeoutMs = 15_000,
+  timeoutMs = 8_000,
   ttl = 60_000,
 ): Promise<T> {
-  const url = `${API_URL}${path}`;
-  return fetchJson<T>(url, ttl, timeoutMs);
+  return fetchJson<T>(`${API_URL}${path}`, ttl, timeoutMs);
 }
 
-export function getRecentSeries(page = 1, perPage = 24): Promise<SeriesPage> {
-  const params = new URLSearchParams({
-    page: String(page),
-    perPage: String(perPage),
-  });
-
-  return request<SeriesPage>(`/Animes/miruro/recent?${params}`);
-}
-
-export function getComingSoonMedia(): Promise<ComingSoonMedia[]> {
-  return fetchJson<{
-    success: boolean;
-    error?: string;
-    data: ComingSoonMedia[];
-  }>(`${API_URL}/meta/anilist/coming-soon`, 10 * 60 * 1000).then((result) => {
-    if (!result.success) {
-      throw new Error(result.error ?? "No se pudieron cargar los próximos estrenos.");
-    }
-
-    const anime = result.data.filter((item) => item.contentType === "ANIME");
-    const manga = result.data.filter((item) => item.contentType === "MANGA");
-    const seen = new Set<number>();
-    return Array.from(
-      { length: Math.max(anime.length, manga.length) },
-      (_, index) => [anime[index], manga[index]],
-    )
-      .flat()
-      .filter((item): item is ComingSoonMedia => item !== undefined)
-      .filter((item) => {
-        if (seen.has(item.id)) return false;
-        seen.add(item.id);
-        return true;
-      });
-  });
+export async function getComingSoonMedia(): Promise<ComingSoonMedia[]> {
+  const [animeData, mangaData] = await Promise.all([
+    queryAniList<unknown>(COMING_SOON_QUERY, { type: "ANIME" }, 10 * 60 * 1000),
+    queryAniList<unknown>(COMING_SOON_QUERY, { type: "MANGA" }, 10 * 60 * 1000),
+  ]);
+  const animeMedia: any[] = (animeData as any)?.Page?.media ?? [];
+  const mangaMedia: any[] = (mangaData as any)?.Page?.media ?? [];
+  const anime: ComingSoonMedia[] = animeMedia
+    .map((item) => normalizeComingSoon(item))
+    .filter((item) => !isAdultManga(item) && !isBlockedSeriesTitle(item.title));
+  const manga: ComingSoonMedia[] = mangaMedia
+    .map((item) => normalizeComingSoon(item))
+    .flatMap((item) => {
+      if (isAdultManga(item) || isBlockedSeriesTitle(item.title)) return [];
+      const primaryCategory = mangaCategoryOf(item);
+      return primaryCategory && primaryCategory !== "adult"
+        ? [{ ...item, primaryCategory }]
+        : [];
+    });
+  const seen = new Set<number>();
+  return Array.from(
+    { length: Math.max(anime.length, manga.length) },
+    (_, index) => [anime[index], manga[index]],
+  )
+    .flat()
+    .filter((item): item is ComingSoonMedia => item !== undefined)
+    .filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
 }
 
 export type MangaFormatSection = "popular" | "recommended" | "recent";
@@ -288,36 +269,42 @@ export async function getPopularMangaFormat(
   category: "lightNovels" | "webtoons",
   section: MangaFormatSection = "popular",
 ): Promise<ComingSoonMedia[]> {
-  const suffix =
-    category === "lightNovels"
-      ? "novels"
-      : "webtoons";
-  const endpoint =
-    section === "popular"
-      ? `popular-${suffix}`
-      : section === "recommended"
-        ? `recommended-${suffix}`
-        : `recent-${suffix}`;
-  const result = await request<{
-    success: boolean;
-    error?: string;
-    data: ComingSoonMedia[];
-  }>(`/meta/anilist/${endpoint}`);
-  if (!result.success) {
-    throw new Error(
-      result.error ?? `Error al consultar ${category}`,
-    );
-  }
+  const isNovel = category === "lightNovels";
+  const data = await queryAniList<unknown>(
+    MANGA_FORMAT_CATALOG_QUERY,
+    {
+      format: isNovel ? "NOVEL" : "MANGA",
+      type: "MANGA",
+      country: isNovel ? undefined : "KR",
+      recommended: section === "recommended",
+    },
+    10 * 60 * 1000,
+  ) as any;
+  const rawItems: any[] =
+    section === "recommended"
+      ? (data?.recommended?.media?.[0]?.recommendations?.nodes ?? []).map(
+          (node: any) => node?.mediaRecommendation,
+        )
+      : (data?.[section]?.media ?? []);
   const seen = new Set<number>();
-  const unique = result.data.filter((item) => {
-    const matchesCategory =
-      category === "lightNovels"
+  const unique: ComingSoonMedia[] = rawItems
+    .filter(Boolean)
+    .map((item: any) => normalizeMangaFormatItem(item) as ComingSoonMedia)
+    .filter((item) => {
+      if (
+        isAdultManga(item) ||
+        isBlockedSeriesTitle(item.title) ||
+        seen.has(item.id)
+      ) {
+        return false;
+      }
+      const matchesCategory = isNovel
         ? item.type === "NOVEL"
         : item.type === "MANGA" && item.countryOfOrigin === "KR";
-    if (!matchesCategory || seen.has(item.id)) return false;
-    seen.add(item.id);
-    return true;
-  });
+      if (!matchesCategory) return false;
+      seen.add(item.id);
+      return true;
+    });
   if (section === "recent") {
     unique.sort(
       (first, second) => (second.updatedAt ?? 0) - (first.updatedAt ?? 0),
@@ -325,22 +312,32 @@ export async function getPopularMangaFormat(
   }
   return unique
     .map((item) => ({ ...item, primaryCategory: category }))
-    .slice(0, section === "recent" ? 30 : 12);
+    .slice(0, 30);
 }
 
 export async function getMangaFormatDetails(
   id: number | string,
   category: "lightNovels" | "webtoons",
 ): Promise<MangaFormatDetail> {
-  const result = await request<{
-    success: boolean;
-    error?: string;
-    data?: MangaFormatDetail;
-  }>(`/meta/anilist/manga/${encodeURIComponent(String(id))}`);
-  if (!result.success || !result.data) {
-    throw new Error(result.error ?? "Could not load this title.");
+  const data = await queryAniList<{ Media?: any }>(
+    MANGA_FORMAT_DETAIL_QUERY,
+    { id: Number(id) },
+    10 * 60 * 1000,
+  );
+  const raw = data?.Media;
+  if (!raw) throw new Error("Could not load this title.");
+  const detail = normalizeMangaFormatDetail(raw);
+  const expectedFormat =
+    category === "lightNovels" ? "NOVEL" : "MANGA";
+  if (
+    isAdultManga(detail) ||
+    isBlockedSeriesTitle(detail.title) ||
+    detail.format !== expectedFormat ||
+    (category === "webtoons" && detail.countryOfOrigin !== "KR")
+  ) {
+    throw new Error("This title does not belong to the requested category.");
   }
-  return { ...result.data, primaryCategory: category };
+  return { ...detail, primaryCategory: category };
 }
 
 export function searchSeries(
@@ -348,28 +345,23 @@ export function searchSeries(
   page = 1,
   perPage = 8,
 ): Promise<SeriesPage> {
-  const params = new URLSearchParams({
-    page: String(page),
-    perPage: String(perPage),
+  return getAniListBrowse(page, perPage, {
+    search: query.trim(),
+    sort: ["POPULARITY_DESC", "SCORE_DESC"],
   });
-
-  return request<SeriesPage>(
-    `/Animes/miruro/search/${encodeURIComponent(query)}?${params}`,
-  );
 }
 
-export function getPopularSeries(page = 1, perPage = 24): Promise<SeriesPage> {
-  const params = new URLSearchParams({
-    page: String(page),
-    perPage: String(perPage),
-  });
+export function getPopularSeries(page = 1, perPage = 30): Promise<SeriesPage> {
+  return getAniListBrowse(page, perPage, { sort: "POPULARITY_DESC" });
+}
 
-  return request<SeriesPage>(`/Animes/miruro/popular?${params}`);
+export function getRecentSeries(page = 1, perPage = 30): Promise<SeriesPage> {
+  return getAniListBrowse(page, perPage, { sort: "UPDATED_AT_DESC" });
 }
 
 export function getFilteredSeries(
   page = 1,
-  perPage = 24,
+  perPage = 30,
   filter: {
     genres?: string[];
     tags?: string[];
@@ -378,31 +370,30 @@ export function getFilteredSeries(
     excludeGenres?: string[];
   } = {},
 ): Promise<SeriesPage> {
-  const params = new URLSearchParams({
-    page: String(page),
-    perPage: String(perPage),
+  return getAniListBrowse(page, perPage, {
+    sort: "POPULARITY_DESC",
+    genres: filter.genres,
+    tags: filter.tags,
+    excludeGenres: filter.excludeGenres,
+    season: filter.season,
+    seasonYear: filter.year,
   });
-  if (filter.genres?.length) params.set("genres", filter.genres.join(","));
-  if (filter.tags?.length) params.set("tags", filter.tags.join(","));
-  if (filter.excludeGenres?.length) params.set("excludeGenres", filter.excludeGenres.join(","));
-  if (filter.season) params.set("season", filter.season);
-  if (filter.year) params.set("year", String(filter.year));
-
-  return request<SeriesPage>(`/Animes/miruro/filter?${params}`);
 }
 
 export function getSeriesDetails(id: number | string): Promise<SeriesDetail> {
-  const cacheKey = String(id);
+  const cacheKey = `anilist:${id}`;
   return cachedRequest(seriesDetailCache, cacheKey, async () => {
-    const raw = await request<RawSeriesDetail>(
-      `/Animes/miruro/info/${encodeURIComponent(id)}`,
-      20_000,
+    const data = await queryAniList<{ Media?: any }>(
+      ANIME_DETAIL_QUERY,
+      { id: Number(id) },
       10 * 60 * 1000,
     );
+    const raw = data?.Media;
+    if (!raw) throw new Error("Series metadata is unavailable.");
     if (raw.format === "MOVIE") {
       throw new Error("This content is no longer available.");
     }
-    return normalizeSeriesDetail(raw);
+    return normalizeAniListDetail(raw);
   }, 10 * 60 * 1000);
 }
 export async function getChapters(
@@ -644,12 +635,20 @@ export function getSeriesRecommendations(
   page = 1,
   perPage = 10,
 ): Promise<SeriesRecommendationsPage> {
-  const params = new URLSearchParams({
-    page: String(page),
-    perPage: String(perPage),
+  return getPopularSeries(page, perPage).then((popular) => {
+    const recommendations: SeriesRecommendation[] = popular.results
+      .filter((series) => String(series.id) !== String(id))
+      .map((mediaRecommendation) => ({
+        rating: mediaRecommendation.averageScore ?? 0,
+        mediaRecommendation,
+      }));
+    return {
+      page,
+      perPage,
+      total: recommendations.length,
+      hasNextPage: popular.hasNextPage,
+      recommendations,
+    };
   });
-
-  return request<SeriesRecommendationsPage>(
-    `/Animes/miruro/recommendations/${encodeURIComponent(id)}?${params}`,
-  );
 }
+

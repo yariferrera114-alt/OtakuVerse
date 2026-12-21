@@ -27,7 +27,7 @@ interface ChapterOption {
 }
 
 const mangaChapterProviders: MangaChapterProviderName[] = [
-  "mangaball",
+  "mangadex",
   "allmanga",
   "atsu",
   "mangapill",
@@ -90,7 +90,7 @@ function ReadChapter() {
   const requestedProvider = searchParams.get("provider");
   const chapterProvider =
     requestedProvider === null
-      ? "mangaball"
+      ? "mangadex"
       : isMangaChapterProvider(requestedProvider)
         ? requestedProvider
         : null;
@@ -174,7 +174,7 @@ function ReadChapter() {
     if (!id || !chapterProvider) return;
     const chapterId = decodeURIComponent(id);
     const source =
-      chapterProvider !== "mangaball" && sourceMangaId
+      chapterProvider !== "mangadex" && sourceMangaId
         ? {
             provider: chapterProvider,
             mangaId: sourceMangaId,
@@ -183,11 +183,12 @@ function ReadChapter() {
             language: sourceLanguage,
           }
         : undefined;
-    void loadChapter(chapterId, source);
+    void loadChapter(chapterId, source, nombre);
   }, [
     chapterProvider,
     id,
     loadChapter,
+    nombre,
     sourceLanguage,
     sourceMangaId,
     sourceToken,
@@ -212,7 +213,7 @@ function ReadChapter() {
           setChapterListError(t("chapterNotFound"));
           return;
         }
-        if (chapterProvider !== "mangaball") {
+        if (chapterProvider !== "mangadex") {
           if (!sourceMangaId || category === "adult") {
             setVerifiedContent({
               titleId: mangaId,
@@ -246,7 +247,7 @@ function ReadChapter() {
           "all",
           chapterPage,
           30,
-          category !== "adult",
+          category === "adult",
         );
         if (active) {
           const isAllowed =
@@ -392,7 +393,7 @@ function ReadChapter() {
 
     const mangaId = selectedChapter?.title_id;
     if (selectedIndex < 0 || mangaId === undefined) return;
-    if (chapterProvider !== "mangaball") return;
+    if (chapterProvider !== "mangadex") return;
 
     try {
       const pageStep = direction === 1 ? -1 : 1;
@@ -406,7 +407,7 @@ function ReadChapter() {
           "all",
           targetPage,
           30,
-          category !== "adult",
+          category === "adult",
         );
         const options = makeChapterOptions(manga.chapters.all_chapters);
         const option =
@@ -446,7 +447,7 @@ function ReadChapter() {
   }
 
   const detailPath =
-    chapterProvider === "mangaball"
+    chapterProvider === "mangadex"
       ? `/${encodeURIComponent(nombre ?? contentTitle)}/details/${encodeURIComponent(selectedChapter.title_id)}?type=${category}`
       : returnTo ?? "/novelas";
 

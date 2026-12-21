@@ -6,7 +6,7 @@ import "./globals.css";
 
 const siteUrl =
   process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
-  "https://animes-otakuverse.netlify.app";
+  "https://otakuverse.yariferrera114.workers.dev";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

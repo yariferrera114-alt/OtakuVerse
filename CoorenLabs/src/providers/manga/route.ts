@@ -1,5 +1,5 @@
 import { Elysia } from "elysia";
-import { mangaballRoutes } from "./mangaball/route";
+import { mangadexRoutes } from "./mangadex/route";
 import { allmangaRoutes } from "./allmanga/route";
 import { atsuRoutes } from "./atsu/route";
 import { flamecomicsRoutes } from "./flamecomics/route";
@@ -12,30 +12,16 @@ export const mangaRoutes = new Elysia({ prefix: "/manga" })
       return {
         service: "manga",
         description: "Unified manga API — provider-isolated route architecture",
-        providers: ["mangaball", "allmanga", "atsu", "flamecomics", "mangapill"],
+        providers: ["mangadex", "allmanga", "atsu", "flamecomics", "mangapill"],
         endpoints: {
-          mangaball: [
-            "GET /manga/mangaball/home          → Featured titles and banners",
-            "GET /manga/mangaball/latest        → Latest updated titles",
-            "GET /manga/mangaball/recommendation→ Recommended titles",
-            "GET /manga/mangaball/popular       → Most viewed titles",
-            "GET /manga/mangaball/added         → Recently added titles",
-            "GET /manga/mangaball/new-chap      → Titles with new chapters",
-            "GET /manga/mangaball/foryou        → Most read titles (?time=day|week|month)",
-            "GET /manga/mangaball/recent        → Most read chapters (?time=day|week|month)",
-            "GET /manga/mangaball/search        → Search titles (?q=query&page=1)",
-            "GET /manga/mangaball/filters       → Advanced filtering with tags and sorts",
-            "GET /manga/mangaball/manga         → Browse Japanese Manga",
-            "GET /manga/mangaball/manhwa        → Browse Korean Manhwa",
-            "GET /manga/mangaball/manhua        → Browse Chinese Manhua",
-            "GET /manga/mangaball/comics        → Browse English Comics",
-            "GET /manga/mangaball/ongoing       → Browse ongoing series",
-            "GET /manga/mangaball/completed     → Browse completed series",
-            "GET /manga/mangaball/detail/:slug  → Full title details and chapter list (?lang=en|all)",
-            "GET /manga/mangaball/read/:id      → Chapter images and metadata",
-            "GET /manga/mangaball/tags          → List all available tags/genres",
-            "GET /manga/mangaball/tags-detail   → Detailed tag statistics",
-            "GET /manga/mangaball/image/* → Image proxy for bypass",
+          mangadex: [
+            "GET /manga/mangadex/latest          → Latest titles (?page=1&limit=30&language=ja|ko|zh|en)",
+            "GET /manga/mangadex/popular         → Popular titles (?page=1&limit=30&language=ja|ko|zh|en)",
+            "GET /manga/mangadex/search          → Search titles (?q=query&page=1&limit=30)",
+            "GET /manga/mangadex/detail/:id       → Title detail",
+            "GET /manga/mangadex/chapters/:id     → Chapter list (?page=1&limit=30&language=es)",
+            "GET /manga/mangadex/read/:chapterId  → Chapter pages",
+            "GET /manga/mangadex/tags            → Tag list",
           ],
           allmanga: [
             "GET /manga/allmanga/home           → Home Page (Popular, Latest, Tags, Random)",
@@ -107,7 +93,7 @@ export const mangaRoutes = new Elysia({ prefix: "/manga" })
       },
     },
   )
-  .use(mangaballRoutes)
+  .use(mangadexRoutes)
   .use(allmangaRoutes)
   .use(atsuRoutes)
   .use(flamecomicsRoutes)

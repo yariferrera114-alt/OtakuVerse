@@ -3,6 +3,7 @@ import { Cache } from "../../../core/cache";
 import { Logger } from "../../../core/logger";
 import { AniListError } from "./lib/helpers";
 import { scrapeAnimeDetail } from "./scrapers/anime";
+import { scrapeBrowse } from "./scrapers/browse";
 import { scrapeHome, scrapeMangaFormatCatalog } from "./scrapers/home";
 import { scrapeMangaDetail } from "./scrapers/manga";
 import { scrapeSearch } from "./scrapers/search";
@@ -11,7 +12,7 @@ const HOME_CACHE_TTL = 60 * 5;
 const ANIME_CACHE_TTL = 3600 * 24;
 const MANGA_CACHE_TTL = 3600 * 24;
 const SEARCH_CACHE_TTL = 3600 * 6;
-const HOME_KEY = "anilist:meta:home:v7";
+const HOME_KEY = "anilist:meta:home:v8";
 
 const prefix = "/meta/anilist";
 
@@ -75,6 +76,60 @@ export const anilistMetaRoutes = new Elysia({ prefix: "/anilist" })
       detail: {
         tags: ["meta"],
         summary: "AniList Meta — Manga and Light Novel Detail",
+      },
+    },
+  )
+
+  .get(
+    "/browse",
+    ({ query, set }) => {
+      const list = (value?: string) =>
+        value
+          ?.split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+      const page = Number(query.page ?? 1);
+      const perPage = Number(query.perPage ?? 30);
+      const cacheKey = [
+        "anilist:meta:browse:v1",
+        page,
+        perPage,
+        query.sort ?? "",
+        query.season ?? "",
+        query.year ?? "",
+        query.genres ?? "",
+        query.tags ?? "",
+        query.excludeGenres ?? "",
+      ].join(":");
+      return respond(set, cacheKey, HOME_CACHE_TTL, () =>
+        scrapeBrowse({
+          page,
+          perPage,
+          sort: query.sort,
+          season: query.season,
+          seasonYear: query.year === undefined ? undefined : Number(query.year),
+          genres: list(query.genres),
+          tags: list(query.tags),
+          excludeGenres: list(query.excludeGenres),
+        }),
+      );
+    },
+    {
+      query: t.Object({
+        page: t.Optional(t.String()),
+        perPage: t.Optional(t.String()),
+        sort: t.Optional(t.String()),
+        season: t.Optional(t.String()),
+        year: t.Optional(t.String()),
+        genres: t.Optional(t.String()),
+        tags: t.Optional(t.String()),
+        excludeGenres: t.Optional(t.String()),
+      }),
+      detail: {
+        tags: ["meta"],
+        summary: "AniList Meta — Anime browse",
+        description:
+          "Paginated legal anime discovery from AniList, with safe ratings and no movies.",
       },
     },
   )
@@ -168,8 +223,8 @@ export const anilistMetaRoutes = new Elysia({ prefix: "/anilist" })
     {
       params: t.Object({ query: t.String() }),
       query: t.Object({
-        page: t.Optional(t.Number({ default: 1 })),
-        perPage: t.Optional(t.Number({ default: 20 })),
+        page: t.Optional(t.String()),
+        perPage: t.Optional(t.String()),
       }),
       detail: {
         tags: ["meta"],

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { MangaCategory } from "../api/manga.api";
+import { isAdultManga } from "../api/manga-category";
 import {
     getAdultMangas,
     getBrowseMangas,
@@ -38,12 +39,13 @@ interface MangaStoreState {
     slug: string,
     language?: string,
     page?: number,
-    allowFallback?: boolean,
+    adultOnly?: boolean,
   ) => Promise<void>;
   homeMangas: (limit?: number, tipo?: MangaCategory) => Promise<void>;
   loadChapter: (
     chapterId: string,
     source?: MangaProviderChapterSource,
+    fallbackTitle?: string,
   ) => Promise<void>;
   mangaRecomendaciones: (slug: string, language?: string, tipo?: MangaCategory | "adult") => Promise<void>;
 }
@@ -99,7 +101,7 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
     }
   },
 
-  mangaDetails: async (slug, language = "en", page = 1, allowFallback = true) => {
+  mangaDetails: async (slug, language = "en", page = 1, adultOnly = false) => {
     const requestId = ++detailsRequestId;
     set({
       loading: true,
@@ -114,7 +116,7 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
         language,
         page,
         30,
-        allowFallback,
+        adultOnly,
       );
       if (requestId !== detailsRequestId) return;
       set({
@@ -129,7 +131,7 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
     }
   },
 
-  loadChapter: async (chapterId, source) => {
+  loadChapter: async (chapterId, source, fallbackTitle) => {
     const requestId = ++chapterRequestId;
     set({ loading: true, error: null, selectedChapter: null });
     try {
@@ -159,7 +161,7 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
         language,
         1,
         30,
-        tipo !== "adult",
+        tipo === "adult",
       );
       const candidates =
         tipo === "adult"
@@ -181,8 +183,8 @@ export const useMangaStore = create<MangaStoreState>((set) => ({
         (manga) =>
           manga._id !== currentManga._id &&
           (tipo === "adult"
-            ? manga.is18plus === true
-            : manga.is18plus !== true),
+            ? isAdultManga(manga)
+            : !isAdultManga(manga)),
       );
       const genreKeys = (manga: Manga) =>
         [...(manga.genres ?? []), ...(manga.tags ?? [])]

@@ -75,12 +75,10 @@ export async function queryAniList(
       Accept: "application/json",
       "Accept-Language": "en-US,en;q=0.9",
       "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-      Origin: "https://anilist.co",
-      Referer: "https://anilist.co/",
+        "OtakuVerse/1.0 (https://otakuverse.yariferrera114.workers.dev)",
     },
     body: JSON.stringify({ query, variables }),
-  }).catch(() => {
+  }, 1, 5_000).catch(() => {
     throw new AniListError("Failed to reach AniList", 502);
   });
   const body = await res.json().catch(() => null);

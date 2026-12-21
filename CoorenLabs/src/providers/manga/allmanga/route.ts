@@ -3,6 +3,17 @@ import { num, required, respond } from "../shared";
 import { allmanga } from "./allmanga";
 
 const doc = (summary: string) => ({ detail: { tags: ["manga"], summary } });
+const COUNTRY_BY_TYPE: Record<string, string> = {
+  manga: "JP",
+  manhwa: "KR",
+  manhua: "CN",
+  comics: "EN",
+};
+
+function countryOrigin(query: Record<string, string | undefined>) {
+  const type = query.type?.toLowerCase();
+  return query.countryOrigin || (type ? COUNTRY_BY_TYPE[type] : undefined);
+}
 
 export const allmangaRoutes = new Elysia({ prefix: "/allmanga" })
   .get(
@@ -21,14 +32,26 @@ export const allmangaRoutes = new Elysia({ prefix: "/allmanga" })
     "/search",
     ({ query, set }) =>
       respond(set, () =>
-        allmanga.parseSearch(
-          required(query.q, "q"),
-          num(query.page, 1),
-          {
-            ...(query.countryOrigin ? { countryOrigin: query.countryOrigin } : {}),
-          },
-          query.allowAdult === "true",
-        ),
+        query.adultOnly === "true"
+          ? allmanga.parseAdultSearch(
+              required(query.q, "q"),
+              num(query.page, 1),
+              {
+                ...(countryOrigin(query)
+                  ? { countryOrigin: countryOrigin(query) }
+                  : {}),
+              },
+            )
+          : allmanga.parseSearch(
+              required(query.q, "q"),
+              num(query.page, 1),
+              {
+                ...(countryOrigin(query)
+                  ? { countryOrigin: countryOrigin(query) }
+                  : {}),
+              },
+              query.allowAdult === "true",
+            ),
       ),
     doc("AllManga Search"),
   )
@@ -36,14 +59,22 @@ export const allmangaRoutes = new Elysia({ prefix: "/allmanga" })
     "/latest",
     ({ query, set }) =>
       respond(set, () =>
-        allmanga.parseSearch(
-          "",
-          num(query.page, 1),
-          {
-            ...(query.countryOrigin ? { countryOrigin: query.countryOrigin } : {}),
-          },
-          query.allowAdult === "true",
-        ),
+        query.adultOnly === "true"
+          ? allmanga.parseAdultSearch("", num(query.page, 1), {
+              ...(countryOrigin(query)
+                ? { countryOrigin: countryOrigin(query) }
+                : {}),
+            })
+          : allmanga.parseSearch(
+              "",
+              num(query.page, 1),
+              {
+                ...(countryOrigin(query)
+                  ? { countryOrigin: countryOrigin(query) }
+                  : {}),
+              },
+              query.allowAdult === "true",
+            ),
       ),
     doc("AllManga Latest Updates"),
   )
@@ -72,7 +103,14 @@ export const allmangaRoutes = new Elysia({ prefix: "/allmanga" })
   .get(
     "/genre/:genre",
     ({ params, query, set }) =>
-      respond(set, () => allmanga.parseSearch("", num(query.page, 1), { genres: [params.genre] })),
+      respond(set, () =>
+        allmanga.parseSearch("", num(query.page, 1), {
+          genres: params.genre.split(",").map((genre) => genre.trim()).filter(Boolean),
+          ...(countryOrigin(query)
+            ? { countryOrigin: countryOrigin(query) }
+            : {}),
+        }),
+      ),
     doc("AllManga Search By Genre Slug"),
   )
   .get(

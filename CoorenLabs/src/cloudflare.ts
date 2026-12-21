@@ -7,14 +7,44 @@ type CloudflareContext = {
 
 const RENDER_FALLBACK = "https://otakuverse-8jej.onrender.com";
 
-const CACHEABLE_PATH = /^\/(meta|manga|anime\/(?!anivexa\/(?:stream|embed|sources)|.*\/watch)|tv\/[^/]+\/(?:info|episodes|sources)|music\/[^/]+\/(?:search|info))/;
-
 function shouldUseRenderFallback(pathname: string) {
-  return (
-    pathname.startsWith("/meta/anilist/") ||
-    pathname.startsWith("/Animes/miruro/")
+  return pathname.startsWith("/meta/anilist/");
+}
+
+function renderFallbackPath(pathname: string) {
+  return pathname.replace(/^\/meta\/anilist\/Animes\/(\d+)$/, "/meta/anilist/anime/$1");
+}
+
+async function normalizeRenderAnimeDetail(response: Response, pathname: string) {
+  if (!/^\/meta\/anilist\/Animes\/\d+$/.test(pathname) || !response.ok) {
+    return response;
+  }
+  const body = await response.json().catch(() => null);
+  const data = body?.data;
+  if (!data || !Array.isArray(data.streamingEpisodes)) return response;
+  const seen = new Set<string>();
+  const externalLinks = data.streamingEpisodes.flatMap((episode: any) => {
+    const url = typeof episode?.url === "string" ? episode.url : "";
+    if (!url || seen.has(url)) return [];
+    seen.add(url);
+    return [{ url, site: episode.site || "Streaming", type: "STREAMING" }];
+  });
+  return Response.json(
+    {
+      ...body,
+      data: {
+        ...data,
+        externalLinks:
+          Array.isArray(data.externalLinks) && data.externalLinks.length > 0
+            ? data.externalLinks
+            : externalLinks,
+      },
+    },
+    { status: response.status },
   );
 }
+
+const CACHEABLE_PATH = /^\/(meta|manga|(?:Animes|anime)\/(?!anivexa\/(?:stream|embed|sources)|.*\/watch)|tv\/[^/]+\/(?:info|episodes|sources)|music\/[^/]+\/(?:search|info))/;
 
 function isCacheable(pathname: string, request: Request) {
   if (request.method !== "GET") return false;
@@ -32,7 +62,7 @@ function withCacheControl(response: Response, seconds: number) {
   const headers = new Headers(response.headers);
   headers.set(
     "Cache-Control",
-    `public, max-age=0, s-maxage=${seconds}, stale-while-revalidate=${seconds * 5}`,
+    `public, max-age=0, s-maxage=${seconds}`,
   );
   return new Response(response.body, {
     status: response.status,
@@ -87,37 +117,52 @@ export default {
     bindings: CloudflareEnv,
     context: CloudflareContext,
   ): Promise<Response> {
-    if (request.method === "OPTIONS") return preflight(request);
+    try {
+      if (request.method === "OPTIONS") return preflight(request);
 
-    const url = new URL(request.url);
-    const { pathname, search } = url;
-    const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
-    const canCache = isCacheable(pathname, request);
+      const url = new URL(request.url);
+      const { pathname } = url;
+      const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
+      const canCache = isCacheable(pathname, request);
 
-    if (canCache && cache) {
-      const cached = await cache.match(request);
-      if (cached) return withCors(request, cached);
+      if (canCache && cache) {
+        const cached = await cache.match(request);
+        if (cached) return withCors(request, cached);
+      }
+
+      let response: Response | null = null;
+      if (shouldUseRenderFallback(pathname)) {
+        const fallbackPath = renderFallbackPath(pathname);
+        response = await fetch(`${RENDER_FALLBACK}${fallbackPath}${url.search}`, {
+          headers: { Accept: "application/json" },
+          redirect: "follow",
+        }).catch(() => null);
+        if (response && !response.ok) response = null;
+        if (response) response = await normalizeRenderAnimeDetail(response, pathname);
+      }
+
+      if (!response) {
+        const app = await getApp(bindings, url.origin);
+        response = await app.fetch(request);
+      }
+
+      if (canCache && response.ok) {
+        response = withCacheControl(response, 600);
+        if (cache) context.waitUntil(cache.put(request, response.clone()));
+      }
+
+      return withCors(request, response);
+    } catch (error) {
+      const pathname = new URL(request.url).pathname;
+      console.error(
+        `[worker] ${request.method} ${pathname}: ${
+          error instanceof Error ? error.stack ?? error.message : String(error)
+        }`,
+      );
+      return withCors(
+        request,
+        Response.json({ message: "Internal server error" }, { status: 500 }),
+      );
     }
-
-    const app = await getApp(bindings, url.origin);
-    let response = await app.fetch(request);
-
-    if (
-      shouldUseRenderFallback(pathname) &&
-      (response.status === 404 || response.status === 403 || response.status >= 500)
-    ) {
-      const fallback = await fetch(`${RENDER_FALLBACK}${pathname}${search}`, {
-        headers: request.headers,
-        redirect: "follow",
-      });
-      if (fallback.ok) response = fallback;
-    }
-
-    if (canCache && response.ok) {
-      response = withCacheControl(response, 120);
-      if (cache) context.waitUntil(cache.put(request, response.clone()));
-    }
-
-    return withCors(request, response);
   },
 };

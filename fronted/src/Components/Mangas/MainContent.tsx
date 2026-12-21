@@ -292,7 +292,7 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
   useEffect(() => {
     if (!linkedSearchQuery || !category) return;
     let active = true;
-    searchMangas(linkedSearchQuery, 1, pageSize)
+    searchMangas(linkedSearchQuery, 1, pageSize, category)
       .then((mangas) => {
         if (active) {
           setLinkedSearchState({
@@ -340,7 +340,7 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
     if (!category) return;
     let active = true;
 
-    getPopularMangas(category, 12)
+    getPopularMangas(category, 30)
       .then((result) => {
         if (active) {
           setPopularState({ category, mangas: result, error: null });
@@ -356,7 +356,7 @@ function MainContent({ type: routeType }: { type: MangaCategory }) {
         }
       });
 
-    getRecommendedMangas(category, 12)
+    getRecommendedMangas(category, 30)
       .then((result) => {
         if (active) {
           setRecommendationsState({

@@ -6,8 +6,8 @@ interface CacheEntry<T> {
 
 const requestCache = new Map<string, CacheEntry<unknown>>();
 const MAX_ACTIVE_REQUESTS = 4;
-const RETRY_LIMIT = 2;
-const STALE_TTL = 15 * 60 * 1000;
+const RETRY_LIMIT = 0;
+const STALE_TTL = 0;
 const BASE_RETRY_DELAY = 350;
 const MAX_RETRY_DELAY = 4000;
 const CIRCUIT_WINDOW_MS = 30_000;
@@ -172,7 +172,15 @@ async function fetchJsonWithRetry<T>(url: string, timeoutMs: number): Promise<T>
       }
     }
 
-    const error = new RequestError(`API request failed with HTTP ${response.status}`, response.status);
+    let message = `API request failed with HTTP ${response.status}`;
+    try {
+      const body = (await response.clone().json()) as { message?: string; error?: string };
+      if (typeof body?.message === "string" && body.message) message = body.message;
+      else if (typeof body?.error === "string" && body.error) message = body.error;
+    } catch {
+      // ignore body parse errors
+    }
+    const error = new RequestError(message, response.status);
     if (response.status >= 500 || response.status === 429 || response.status === 408) {
       recordFailure(url);
     }
@@ -218,6 +226,6 @@ export function cachedRequest<T>(
   return entry.promise;
 }
 
-export function fetchJson<T>(url: string, ttl = 60_000, timeoutMs = 15_000): Promise<T> {
+export function fetchJson<T>(url: string, ttl = 60_000, timeoutMs = 8_000): Promise<T> {
   return cachedRequest(requestCache, url, () => fetchJsonWithRetry<T>(url, timeoutMs), ttl, isTransientError);
 }

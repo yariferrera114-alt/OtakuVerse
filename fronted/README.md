@@ -1,7 +1,7 @@
 # OtakuVerse frontend
 
-The frontend uses Next.js App Router and deploys to Netlify from the `fronted`
-directory.
+The frontend uses Next.js App Router and deploys to Cloudflare Workers from the
+`fronted` directory.
 
 ## Local development
 
@@ -17,7 +17,6 @@ canonical frontend URL for metadata and sitemap generation. Existing
 
 ## Build and deployment
 
-Run `npm run build` to generate sitemaps and build Next.js. In Netlify, set the
-base directory to `fronted`, use `npm run build` as the build command, and set
-the publish directory to `.next`. The pinned `@netlify/plugin-nextjs` adapter
-processes the Next.js build and serves App Router and dynamic routes.
+Run `npm run deploy` to build the OpenNext application and deploy it to
+Cloudflare. The Worker name and public frontend URL are configured in
+`wrangler.jsonc`.

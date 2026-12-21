@@ -98,22 +98,18 @@ NEXT_PUBLIC_API_URL=http://localhost:3001
 
 Restart the Next.js development server after changing environment variables.
 
-## Deploying the frontend to Netlify
+## Deploying the frontend to Cloudflare
 
-Connect the repository to Netlify and configure the site with:
+Run `npm run deploy` from `fronted/` after authenticating Wrangler. The
+OpenNext build deploys the Next.js App Router application to the Worker named
+`otakuverse`, configured in `fronted/wrangler.jsonc`.
 
-- Base directory: `fronted`
-- Build command: `npm run build`
-- Publish directory: `.next`
-
-The repository pins `@netlify/plugin-nextjs` in `netlify.toml` so Netlify
-processes the Next.js build and serves the App Router and dynamic routes.
 Set `NEXT_PUBLIC_API_URL` to the public HTTPS URL of the deployed CoorenLabs
 API. The repository defaults to
-`https://otakuverse-cooren.yariferrera114.workers.dev`, and `netlify.toml`
-sets this URL for Netlify builds. Set `NEXT_PUBLIC_SITE_URL` to the canonical frontend URL if using a custom
-domain. `.github/workflows/ci.yml` runs lint, typecheck, and build checks but
-does not deploy a second, incompatible static copy to GitHub Pages.
+`https://otakuverse-cooren.yariferrera114.workers.dev`. The canonical frontend
+URL defaults to `https://otakuverse.yariferrera114.workers.dev`.
+.github/workflows/ci.yml runs lint, typecheck, and build checks but does not
+deploy the application.
 
 The CoorenLabs API is deployed as a Cloudflare Worker from `CoorenLabs/`.
 Run `npm run deploy:worker` there after `npx wrangler login`. The Worker entry
@@ -130,11 +126,11 @@ build generates `sitemap-index.xml` and separate sitemap files for eligible
 anime, manga/manhwa/manhua/comic, novel, and webtoon details using the configured
 API. It excludes adult manga, movies, duplicate URLs, and manga records without
 useful descriptive metadata. `robots.txt` points crawlers to the sitemap index.
-Set `NEXT_PUBLIC_API_URL` to the reachable public API URL in the Netlify build
+Set `NEXT_PUBLIC_API_URL` to the reachable public API URL in the build
 environment so detail sitemaps can be generated; without it, the build warns
 and includes only the static catalog and landing routes. `SITEMAP_SITE_URL`
 can override the public site URL (default:
-`https://animes-otakuverse.netlify.app`). If the production domain changes,
+`https://otakuverse.yariferrera114.workers.dev`). If the production domain changes,
 update the default and the URLs in `fronted/public/sitemap.xml`. The static
 sitemap includes the catalog routes and three anime landing pages for Action,
 Romance, and the current season. Spanish dub/subtitle landing pages are
@@ -146,7 +142,7 @@ in the initial HTML. The generated detail sitemaps help discovery but do not
 replace prerendering/SSR for reliable initial-page metadata. Language
 preference is currently stored locally rather than represented by separate
 locale URLs, so the app does not emit `hreflang` alternates. Submit
-`https://animes-otakuverse.netlify.app/sitemap-index.xml` in Search Console,
+`https://otakuverse.yariferrera114.workers.dev/sitemap-index.xml` in Search Console,
 not catalog page URLs.
 
 ## API Configuration

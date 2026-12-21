@@ -9,6 +9,13 @@ import type {
   MangaGenre,
 } from "../interfaces/manga.interface";
 import { API_URL } from "./baseUrl";
+import {
+  belongsToMangaCategory,
+  isAdultManga,
+  mangaCategoryOf,
+  type MangaCategory,
+} from "./manga-category";
+export type { MangaCategory } from "./manga-category";
 import { cachedRequest, fetchJson } from "./request-cache";
 
 interface ApiResponse<T> {
@@ -19,57 +26,60 @@ interface ApiResponse<T> {
 
 async function request<T>(path: string): Promise<T> {
   const result = await fetchJson<ApiResponse<T>>(`${API_URL}${path}`);
-
   if (!result.success) {
     throw new Error(result.message ?? "No se pudieron cargar los mangas.");
   }
-
   return result.data;
 }
 
-interface MangaList {
-  data: Manga[];
-  pagination?: {
-    page?: number;
-    limit?: number;
-    total?: number;
-    total_pages?: number;
-  };
-}
-
-interface AllMangaCard {
-  id: string;
-  title: string;
-  englishTitle?: string;
-  nativeTitle?: string;
-  cover?: string | null;
-  score?: number | null;
-  availableChapters?: { sub?: number; raw?: number };
-  genres?: string[];
-}
-
-interface AllMangaList {
-  provider: string;
-  total: number;
-  page: number;
-  results: AllMangaCard[];
-}
-
-interface AllMangaDetail {
+interface MangaDexCard {
   id: string;
   title: string;
   englishTitle?: string;
   nativeTitle?: string;
   cover?: string;
   description?: string;
-  genres?: { genre: string; slug: string }[];
-  authors?: { author: string; slug: string }[];
+  originalLanguage?: string;
+  category?: MangaCategory;
+  genres?: { name: string; group: string }[];
+  tags?: { name: string; group: string }[];
   status?: string;
-  totalChapters?: number;
-  chapterList?: { id: string; number?: number; title?: string; lang?: string }[];
+  year?: number;
+  contentRating?: string;
+  isAdult?: boolean;
+  updatedAt?: string;
 }
 
-export type MangaCategory = "manga" | "manhwa" | "manhua" | "comics";
+interface MangaDexList {
+  provider: string;
+  total: number;
+  page: number;
+  results: MangaDexCard[];
+}
+
+interface MangaDexChapterList {
+  provider: string;
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  allChapters: {
+    id: string;
+    number?: number;
+    title: string;
+    language?: string;
+    date?: string;
+  }[];
+}
+
+interface MangaDexRead {
+  title_id: string;
+  chapter_id: string;
+  chapter_number?: string;
+  chapter_language?: string;
+  images: string[];
+}
+
 export type AdultMangaCategory = MangaCategory | "all";
 
 export interface MangaCatalogPage {
@@ -79,107 +89,125 @@ export interface MangaCatalogPage {
   total: number;
 }
 
-const categoryLanguages: Record<MangaCategory, string[]> = {
-  manga: ["ja", "jp"],
-  manhwa: ["ko", "kr"],
-  manhua: ["cn", "zh"],
-  comics: ["en"],
-};
+const BLOCKED_MANGA_TITLES = new Set(["ocha-ken: chobitto monogatari","ocha-ken chobitto monogatari","gelpiyo 2","gelpiyo2","azur promilia anime pvs","azur promilia","demvamps","hotaru no yomeiri: choitashi","hotaru no yomeiri choitashi"].map((value) => value.normalize("NFKD").replace(/[\p{M}]/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()));
+
+function isBlockedMangaTitle(value?: string | null): boolean {
+  const normalized = (value ?? "").normalize("NFKD").replace(/[\p{M}]/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return normalized.length > 0 && BLOCKED_MANGA_TITLES.has(normalized);
+}
 
 function isGeneralTitle(manga: Manga) {
-  return manga.is18plus !== true;
+  return (
+    !isBlockedMangaTitle(manga.title) &&
+    !manga.title_alter?.some((title) => isBlockedMangaTitle(title)) &&
+    !isAdultManga(manga)
+  );
 }
 
 function uniqueMangas(mangas: Manga[]) {
   return [...new Map(mangas.map((manga) => [manga._id, manga])).values()];
 }
 
-function isAllMangaAdult(title: string, genres: string[] = []) {
-  const restricted = /(?:\b(?:adult|hentai|ecchi|erotic|porn|nsfw|smut|lewd|uncensored|futanari|paizuri|doujin(?:shi)?)\b|18\+)/i;
-  return restricted.test(title) || genres.some((genre) => restricted.test(genre));
-}
-
 function belongsToCategory(manga: Manga, type?: MangaCategory) {
-  return (
-    !type ||
-    categoryLanguages[type].includes(manga.originalLanguage?.toLowerCase() ?? "")
-  );
+  return belongsToMangaCategory(manga, type);
 }
 
-function allMangaCardToManga(card: AllMangaCard): Manga {
-  const id = `allmanga-${card.id}`;
-  return {
+function normalizeMangaTitle(value: string) {
+  return value
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+const LANGUAGE_BY_CATEGORY: Record<MangaCategory, string> = {
+  manga: "ja",
+  manhwa: "ko",
+  manhua: "zh",
+  comics: "en",
+};
+
+function mangaDexParams(type?: MangaCategory) {
+  const params: Record<string, string> = {};
+  if (type) params.language = LANGUAGE_BY_CATEGORY[type];
+  return params;
+}
+
+function mangadexId(id: string) {
+  return id.replace(/^mangadex-/, "");
+}
+
+function mangadexCardToManga(card: MangaDexCard): Manga {
+  const id = `mangadex-${card.id}`;
+  const categoryTags = [...(card.tags ?? []), ...(card.genres ?? [])].map(
+    (tag) => tag.name,
+  );
+  const manga: Manga = {
     _id: id,
     slug: id,
     title: card.englishTitle || card.title,
     thumbnail: card.cover ?? undefined,
-    stars: card.score ?? undefined,
-    originalLanguage: undefined,
+    description: card.description,
+    status: card.status,
+    updated_at: card.updatedAt,
+    originalLanguage: card.originalLanguage,
+    primaryCategory:
+      card.category ??
+      mangaCategoryOf({
+        originalLanguage: card.originalLanguage,
+        tags: categoryTags,
+        genres: categoryTags,
+        isAdult: card.isAdult,
+      }) ??
+      undefined,
     title_alter: [card.title, card.nativeTitle].filter(
       (title): title is string => Boolean(title && title !== card.englishTitle),
     ),
-    is18plus: isAllMangaAdult(
-      `${card.title} ${card.englishTitle ?? ""}`,
-      card.genres,
-    ),
+    genres: (card.genres ?? []).map((genre) => ({
+      name: genre.name,
+      tag: genre.name,
+      group: genre.group,
+    })),
+    tags: (card.tags ?? []).map((tag) => ({
+      name: tag.name,
+      tag: tag.name,
+      group: tag.group,
+    })),
+    year: card.year ? String(card.year) : undefined,
+    ageRating: card.contentRating,
+    is18plus: card.isAdult === true,
   };
+  if (isAdultManga(manga)) manga.is18plus = true;
+  return manga;
 }
 
-function allMangaDetailToMangaDetail(
-  detail: AllMangaDetail,
-  page: number,
-  limit: number,
+function mangadexDetailToMangaDetail(
+  detail: MangaDexCard,
+  chapters: MangaDexChapterList,
 ): MangaDetail {
-  const allChapters = (detail.chapterList ?? [])
-    .map((chapter) => ({
-      number: chapter.number,
-      title: chapter.title,
-      translations: [
-        {
-          id_chapter: chapter.id,
-          language: chapter.lang,
-          provider: "allmanga" as const,
-          mangaId: detail.id,
-        },
-      ],
-    }))
-    .sort(
-      (first, second) =>
-        Number(second.number ?? 0) - Number(first.number ?? 0),
-    );
-  const total = detail.totalChapters ?? allChapters.length;
-  const id = `allmanga-${detail.id}`;
+  const base = mangadexCardToManga(detail);
+  const allChapters = chapters.allChapters.map((chapter) => ({
+    number: chapter.number,
+    title: chapter.title,
+    translations: [
+      {
+        id_chapter: chapter.id,
+        language: chapter.language,
+        provider: "mangadex" as const,
+        mangaId: detail.id,
+        date: chapter.date,
+      },
+    ],
+  }));
   return {
-    _id: id,
-    slug: id,
-    title: detail.englishTitle || detail.title,
-    thumbnail: detail.cover,
-    description: detail.description,
-    status: detail.status,
-    originalLanguage: undefined,
-    title_alter: [detail.title, detail.nativeTitle].filter(
-      (title): title is string => Boolean(title && title !== detail.englishTitle),
-    ),
-    genres: (detail.genres ?? []).map((genre) => ({
-      id_tags: genre.slug,
-      name: genre.genre,
-      tag: genre.genre,
-      group: "genre",
-    })),
-    authors: (detail.authors ?? []).map((author) => ({
-      authors: author.author,
-      id_authors: author.slug,
-    })),
-    is18plus: isAllMangaAdult(
-      `${detail.title} ${detail.englishTitle ?? ""}`,
-      (detail.genres ?? []).map((genre) => genre.genre),
-    ),
+    ...base,
     chapters: {
-      total_chapters: total,
-      page,
-      per_page: limit,
-      total_pages: Math.max(1, Math.ceil(total / limit)),
-      all_chapters: allChapters.slice((page - 1) * limit, page * limit),
+      total_chapters: chapters.total,
+      page: chapters.page,
+      per_page: chapters.limit,
+      total_pages: chapters.totalPages,
+      all_chapters: allChapters,
     },
   };
 }
@@ -188,65 +216,60 @@ function describeFailure(cause: unknown) {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-async function getAllMangaLatest(page: number, limit: number) {
-  const result = await request<AllMangaList>(
-    `/manga/allmanga/latest?page=${page}`,
-  );
-  return {
-    mangas: result.results
-      .map(allMangaCardToManga)
-      .filter(isGeneralTitle)
-      .slice(0, limit),
-    total: result.total,
-  };
-}
-
-async function getAllMangaDetail(
-  slug: string,
+async function getMangaDexList(
+  feed: "latest" | "popular" | "random" | "search",
   page: number,
   limit: number,
-): Promise<MangaDetail> {
-  const directId = /^allmanga-(.+)$/.exec(slug)?.[1];
-  let mangaId = directId;
-  if (!mangaId) {
-    const query = slug
-      .replace(/-[a-f\d]{24}$/i, "")
-      .replace(/[-_]+/g, " ")
-      .trim();
-    const matches = await request<AllMangaList>(
-      `/manga/allmanga/search?${new URLSearchParams({ q: query, page: "1" })}`,
-    );
-    const normalized = normalizeMangaTitle(query);
-    mangaId = matches.results.find(
-      (item) =>
-        !isAllMangaAdult(
-          `${item.title} ${item.englishTitle ?? ""}`,
-          item.genres,
-        ) &&
-        [item.title, item.englishTitle, item.nativeTitle].some(
-          (title) => title && normalizeMangaTitle(title) === normalized,
-        ),
-    )?.id;
-    if (!mangaId) {
-      throw new Error(`AllManga could not find a matching title for "${query}".`);
-    }
-  }
-
-  const detail = await request<AllMangaDetail>(
-    `/manga/allmanga/detail?id=${encodeURIComponent(mangaId)}`,
-  );
-  return allMangaDetailToMangaDetail(detail, page, limit);
+  type?: MangaCategory,
+  query?: string,
+  adultOnly = false,
+): Promise<MangaDexList> {
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(Math.max(limit, 30)),
+    ...mangaDexParams(type),
+    ...(query ? { q: query } : {}),
+    ...(adultOnly ? { adultOnly: "true" } : {}),
+  });
+  return request<MangaDexList>(`/manga/mangadex/${feed}?${params}`);
 }
+
+async function collectMangaDex(
+  feed: "latest" | "popular" | "random" | "search",
+  type: MangaCategory | undefined,
+  limit: number,
+  query?: string,
+  maxPages = 8,
+) {
+  const collected: Manga[] = [];
+  const seen = new Set<string>();
+  for (let page = 1; page <= maxPages && collected.length < limit; page += 1) {
+    const result = await getMangaDexList(feed, page, Math.min(100, limit * 2), type, query);
+    for (const card of result.results) {
+      const manga = mangadexCardToManga(card);
+      if (
+        !seen.has(manga._id) &&
+        isGeneralTitle(manga) &&
+        (!type || belongsToCategory(manga, type))
+      ) {
+        seen.add(manga._id);
+        collected.push(manga);
+      }
+    }
+    if (result.results.length === 0 || page * 30 >= result.total) break;
+  }
+  return collected.slice(0, limit);
+}
+
 const latestChapterCache = new Map<
   string,
   { expiresAt: number; promise: Promise<MangaChapter[]> }
 >();
+
 interface AdultCatalogCache {
   mangas: Manga[];
   mangaIds: Set<string>;
-  sourceIds: Set<string>;
   nextPage: number;
-  totalPages: number | null;
   exhausted: boolean;
   pending: Promise<void> | null;
 }
@@ -256,214 +279,85 @@ const ADULT_HOME_SCAN_PAGES = 4;
 
 export async function getPopularMangas(
   type: MangaCategory,
-  limit = 12,
+  limit = 30,
 ): Promise<Manga[]> {
-  const params = new URLSearchParams({
-    type,
-    limit: String(Math.min(limit * 4, 100)),
-  });
-  let popular: Manga[];
-  try {
-    const result = await request<MangaList>(
-      `/manga/mangaball/popular?${params}`,
-    );
-    popular = uniqueMangas(
-      result.data.filter((manga) => isGeneralTitle(manga) && belongsToCategory(manga, type)),
-    ).slice(0, limit);
-  } catch (cause) {
-    const fallback = await getLatestMangas(1, limit, type).catch(() => []);
-    if (fallback.length > 0) return fallback;
-    throw cause;
-  }
-  if (popular.length >= limit) return popular;
-
-  const recent = await getLatestMangas(1, limit * 2, type).catch(() => []);
-  return uniqueMangas([...popular, ...recent]).slice(0, limit);
+  return collectMangaDex("popular", type, limit);
 }
 
 export async function getRecommendedMangas(
   type: MangaCategory,
-  limit = 12,
+  limit = 30,
 ): Promise<Manga[]> {
-  const allowedLanguages = categoryLanguages[type];
-  const params = new URLSearchParams({ type, limit: "100" });
-  let recommendations: Manga[];
-  try {
-    const result = await request<MangaList>(
-      `/manga/mangaball/recommendation?${params}`,
-    );
-    recommendations = uniqueMangas(
-      result.data.filter(
-        (manga) =>
-          isGeneralTitle(manga) &&
-          allowedLanguages.includes(
-            manga.originalLanguage?.toLowerCase() ?? "",
-          ),
-      ),
-    ).slice(0, limit);
-  } catch (cause) {
-    const fallback = await getLatestMangas(1, limit, type);
-    if (fallback.length > 0) return fallback;
-    throw cause;
-  }
-  if (recommendations.length >= limit) return recommendations;
-
-  try {
-    const recent = await getLatestMangas(1, limit * 2, type);
-    return uniqueMangas([...recommendations, ...recent]).slice(0, limit);
-  } catch {
-    return recommendations;
-  }
+  return collectMangaDex("random", type, limit);
 }
 
 export async function getMangaTags(): Promise<MangaGenre[]> {
-  try {
-    const result = await request<{
-      data: Record<string, MangaGenre[]>;
-    }>("/manga/mangaball/tags");
-    return ["genre", "theme"].flatMap((group) =>
-      (result.data[group] ?? []).map((tag) => ({ ...tag, group })),
-    );
-  } catch (primaryCause) {
-    try {
-      const result = await request<{
-        tags: { name: string; slug: string; type: string }[];
-      }>("/manga/allmanga/tags?page=1");
-      return result.tags
-        .filter((tag) => !/adult|hentai|erotic|porn|ecchi|smut|borderline/i.test(tag.name))
-        .map((tag) => ({
-          id_tags: tag.slug,
-          name: tag.name,
-          tag: tag.name,
-          group: tag.type,
-        }));
-    } catch (fallbackCause) {
-      throw new Error(
-        `Manga tags are unavailable. Mangaball: ${describeFailure(primaryCause)}. AllManga: ${describeFailure(fallbackCause)}`,
-        { cause: fallbackCause },
-      );
-    }
-  }
+  const result = await request<{ data: { id: string; name: string; group: string }[] }>(
+    "/manga/mangadex/tags",
+  );
+  return result.data
+    .filter((tag) => !/adult|hentai|erotic|porn|ecchi|smut|borderline/i.test(tag.name))
+    .map((tag) => ({
+      id_tags: tag.id,
+      name: tag.name,
+      tag: tag.name,
+      group: tag.group,
+    }));
 }
 
 export async function getMangaCatalogPage(
   type: MangaCategory,
   page = 1,
-  limit = 24,
+  limit = 30,
   tagIds: string[] = [],
 ): Promise<MangaCatalogPage> {
   const params = new URLSearchParams({
     page: String(page),
     limit: String(limit),
+    ...mangaDexParams(type),
   });
-  let path = `/manga/mangaball/${type}`;
-  if (tagIds.length > 0) {
-    params.set("original_lang", type);
-    params.set("tag_included", tagIds.join(","));
-    params.set("tag_included_mode", "AND");
-    path = "/manga/mangaball/filters";
-  }
-
-  try {
-    const result = await request<MangaList>(`${path}?${params}`);
-    return {
-      mangas: result.data.filter(isGeneralTitle),
-      page: result.pagination?.page ?? page,
-      totalPages: result.pagination?.total_pages ?? page,
-      total: result.pagination?.total ?? result.data.length,
-    };
-  } catch (primaryCause) {
-    if (tagIds.length > 0) throw primaryCause;
-    try {
-      const result = await getAllMangaLatest(page, limit);
-      return {
-        mangas: result.mangas,
-        page,
-        totalPages: Math.max(1, Math.ceil(result.total / 26)),
-        total: result.total,
-      };
-    } catch (fallbackCause) {
-      throw new Error(
-        `Manga catalog is unavailable. Mangaball: ${describeFailure(primaryCause)}. AllManga: ${describeFailure(fallbackCause)}`,
-        { cause: fallbackCause },
-      );
-    }
-  }
+  if (tagIds.length > 0) params.set("tags", tagIds.join(","));
+  const result = await request<MangaDexList>(`/manga/mangadex/latest?${params}`);
+  const mangas = uniqueMangas(
+    result.results
+      .map(mangadexCardToManga)
+      .filter(isGeneralTitle)
+      .filter((manga) => belongsToCategory(manga, type)),
+  ).slice(0, limit);
+  return {
+    mangas,
+    page: result.page ?? page,
+    totalPages: Math.max(1, Math.ceil(result.total / limit)),
+    total: result.total,
+  };
 }
 
 export async function getLatestMangas(
   page = 1,
-  limit = 24,
+  limit = 30,
   type?: MangaCategory,
 ): Promise<Manga[]> {
-  const collect = async (endpoint: "latest" | "added") => {
-    const collected: Manga[] = [];
-    const seen = new Set<string>();
-    for (let currentPage = page; collected.length < limit && currentPage < page + 4; currentPage += 1) {
-      const params = new URLSearchParams({
-        page: String(currentPage),
-        limit: "100",
-      });
-      const result = await request<MangaList>(
-        `/manga/mangaball/${endpoint}?${params}`,
-      );
-      for (const manga of result.data) {
-        if (
-          !isGeneralTitle(manga) ||
-          !belongsToCategory(manga, type) ||
-          seen.has(manga._id)
-        ) {
-          continue;
-        }
+  const collected: Manga[] = [];
+  const seen = new Set<string>();
+  let currentPage = page;
+  while (collected.length < limit && currentPage < page + 12) {
+    const result = await getMangaDexList("latest", currentPage, limit, type);
+    for (const manga of result.results.map(mangadexCardToManga)) {
+      if (
+        !seen.has(manga._id) &&
+        isGeneralTitle(manga) &&
+        (!type || belongsToCategory(manga, type))
+      ) {
         seen.add(manga._id);
         collected.push(manga);
       }
-      if (result.data.length < 100) break;
     }
-    return collected;
-  };
-  const sortByUpdate = (mangas: Manga[]) =>
-    [...mangas].sort((first, second) => {
-      const firstDate = first.updated_at
-        ? new Date(first.updated_at).getTime()
-        : Number.NaN;
-      const secondDate = second.updated_at
-        ? new Date(second.updated_at).getTime()
-        : Number.NaN;
-      if (Number.isNaN(firstDate)) return Number.isNaN(secondDate) ? 0 : 1;
-      if (Number.isNaN(secondDate)) return -1;
-      return secondDate - firstDate;
-    });
-
-  let latest: Manga[] = [];
-  let latestError: unknown;
-  try {
-    latest = await collect("latest");
-  } catch (cause) {
-    latestError = cause;
+    if (result.results.length === 0) break;
+    currentPage += 1;
   }
-  if (latest.length >= limit) return sortByUpdate(latest).slice(0, limit);
-
-  try {
-    const added = await collect("added");
-    const combined = sortByUpdate(uniqueMangas([...latest, ...added]));
-    if (combined.length > 0) return combined.slice(0, limit);
-    if (latestError) throw latestError;
-    return combined;
-  } catch (cause) {
-    if (latest.length > 0) return sortByUpdate(latest).slice(0, limit);
-    const primaryCause = latestError ?? cause;
-    try {
-      const fallback = await getAllMangaLatest(page, limit);
-      if (fallback.mangas.length > 0) return fallback.mangas;
-    } catch (fallbackCause) {
-      throw new Error(
-        `Manga updates are unavailable. Mangaball: ${describeFailure(primaryCause)}. AllManga: ${describeFailure(fallbackCause)}`,
-        { cause: fallbackCause },
-      );
-    }
-    throw primaryCause;
-  }
+  return [...collected].sort((first, second) =>
+    (second.updated_at ?? "").localeCompare(first.updated_at ?? ""),
+  ).slice(0, limit);
 }
 
 const searchMangaCache = new Map<string, { expiresAt: number; promise: Promise<Manga[]> }>();
@@ -478,43 +372,18 @@ export async function searchMangas(
   if (!normalizedQuery) return [];
   const cacheKey = JSON.stringify([normalizedQuery.toLocaleLowerCase(), page, limit, type ?? "all"]);
   return cachedRequest(searchMangaCache, cacheKey, async () => {
-    const params = new URLSearchParams({
-      q: normalizedQuery,
-      page: String(page),
-      limit: String(Math.min(limit, 50)),
-    });
-    try {
-      const result = await request<MangaList>(
-        `/manga/mangaball/search?${params}`,
-      );
-      const mangas = uniqueMangas(
-        result.data.filter(
-          (manga) => isGeneralTitle(manga) && (!type || belongsToCategory(manga, type)),
-        ),
-      ).slice(0, limit);
-      if (mangas.length > 0 || type) return mangas;
-    } catch {
-      // fall back to AllManga search only when Mangaball has no usable result
-    }
-
-    if (type) return [];
-
-    const allMangaParams = new URLSearchParams({
-      q: normalizedQuery,
-      page: String(page),
-    });
-    const result = await request<{ results?: { id: string; title: string; image?: string }[] }>(
-      `/manga/allmanga/search?${allMangaParams}`,
+    const result = await getMangaDexList(
+      "search",
+      page,
+      limit,
+      type,
+      normalizedQuery,
     );
     return uniqueMangas(
-      (result.results ?? []).slice(0, limit).map((entry) => ({
-        _id: `allmanga-${entry.id}`,
-        slug: `allmanga-${entry.id}`,
-        title: entry.title,
-        thumbnail: entry.image,
-        is18plus: false,
-      })),
-    ).filter(isGeneralTitle);
+      result.results
+        .map(mangadexCardToManga)
+        .filter((manga) => isGeneralTitle(manga) && (!type || belongsToCategory(manga, type))),
+    ).slice(0, limit);
   }, 2 * 60 * 1000);
 }
 
@@ -523,52 +392,41 @@ export async function getMangaDetails(
   language = "en",
   page = 1,
   limit = 30,
-  allowFallback = true,
+  adultOnly = false,
 ): Promise<MangaDetail> {
-  const params = new URLSearchParams({
-    lang: language,
-    page: String(page),
-    limit: String(limit),
-  });
-  try {
-    return await request<MangaDetail>(
-      `/manga/mangaball/detail/${encodeURIComponent(slug)}?${params}`,
-    );
-  } catch (primaryCause) {
-    if (!allowFallback) throw primaryCause;
-    try {
-      return await getAllMangaDetail(slug, page, limit);
-    } catch (fallbackCause) {
-      throw new Error(
-        `Manga details are unavailable. Mangaball: ${describeFailure(primaryCause)}. AllManga: ${describeFailure(fallbackCause)}`,
-        { cause: fallbackCause },
-      );
-    }
-  }
+  const id = mangadexId(slug);
+  const [detailResult, chapters] = await Promise.all([
+    request<MangaDexCard>(`/manga/mangadex/detail/${encodeURIComponent(id)}`),
+    request<MangaDexChapterList>(
+      `/manga/mangadex/chapters/${encodeURIComponent(id)}?${new URLSearchParams({
+        page: String(page),
+        limit: String(limit),
+        ...(language !== "all" ? { language } : {}),
+        ...(adultOnly ? { adultOnly: "true" } : {}),
+      })}`,
+    ),
+  ]);
+  return mangadexDetailToMangaDetail(detailResult, chapters);
 }
 
 export async function getAllMangaChapters(
   slug: string,
   language = "all",
   limit = 30,
+  adultOnly = false,
 ): Promise<MangaChapter[]> {
-  const firstPage = await getMangaDetails(slug, language, 1, limit);
-  const totalPages = firstPage.chapters.total_pages ?? 1;
+  const firstPage = await getMangaDetails(slug, language, 1, limit, adultOnly);
   const chapters = [...firstPage.chapters.all_chapters];
-
-  for (let startPage = 2; startPage <= totalPages; startPage += 5) {
+  for (let startPage = 2; startPage <= (firstPage.chapters.total_pages ?? 1); startPage += 5) {
     const pages = Array.from(
-      { length: Math.min(5, totalPages - startPage + 1) },
+      { length: Math.min(5, (firstPage.chapters.total_pages ?? 1) - startPage + 1) },
       (_, index) => startPage + index,
     );
     const results = await Promise.all(
-      pages.map((page) => getMangaDetails(slug, language, page, limit)),
+      pages.map((page) => getMangaDetails(slug, language, page, limit, adultOnly)),
     );
-    results.forEach((result) => {
-      chapters.push(...result.chapters.all_chapters);
-    });
+    results.forEach((result) => chapters.push(...result.chapters.all_chapters));
   }
-
   return chapters;
 }
 
@@ -576,100 +434,37 @@ export function getLatestChapters(
   mangaId: string,
   limit = 3,
   language = "all",
-  allowFallback = true,
-  fallbackTitle?: string,
+  adultOnly = false,
 ): Promise<MangaChapter[]> {
-  const allMangaId = /^allmanga-(.+)$/.exec(mangaId)?.[1];
-  if (allMangaId) {
-    if (!allowFallback) {
-      return Promise.reject(
-        new Error("AllManga chapters are not enabled for the adult catalog."),
-      );
-    }
-    return cachedRequest(
-      latestChapterCache,
-      `${mangaId}:${limit}:${language}:fallback`,
-      async () => {
-        const detail = await request<AllMangaDetail>(
-          `/manga/allmanga/detail?id=${encodeURIComponent(allMangaId)}`,
-        );
-        return allMangaDetailToMangaDetail(detail, 1, limit).chapters.all_chapters;
-      },
-    );
-  }
-  const params = new URLSearchParams({
-    limit: String(limit),
-    lang: language,
-  });
+  const id = mangadexId(mangaId);
   return cachedRequest(
     latestChapterCache,
-    `${mangaId}:${limit}:${language}:${allowFallback}:${fallbackTitle ?? ""}`,
+    `${id}:${limit}:${language}:${adultOnly}`,
     async () => {
-      try {
-        return await request<MangaChapter[]>(
-        `/manga/mangaball/latest-chapters/${encodeURIComponent(mangaId)}?${params}`,
-        );
-      } catch (cause) {
-        if (!allowFallback || !fallbackTitle) throw cause;
-        try {
-          return (
-            await getAllMangaDetail(fallbackTitle, 1, limit)
-          ).chapters.all_chapters;
-        } catch (fallbackCause) {
-          throw new Error(
-            `Latest chapters are unavailable. Mangaball: ${describeFailure(cause)}. AllManga: ${describeFailure(fallbackCause)}`,
-            { cause: fallbackCause },
-          );
-        }
-      }
+      const params = new URLSearchParams({
+        page: "1",
+        limit: String(limit),
+        ...(language !== "all" ? { language } : {}),
+        ...(adultOnly ? { adultOnly: "true" } : {}),
+      });
+      const chapters = await request<MangaDexChapterList>(
+        `/manga/mangadex/chapters/${encodeURIComponent(id)}?${params}`,
+      );
+      return chapters.allChapters.map((chapter) => ({
+        number: chapter.number,
+        title: chapter.title,
+        translations: [
+          {
+            id_chapter: chapter.id,
+            language: chapter.language,
+            provider: "mangadex" as const,
+            mangaId: id,
+            date: chapter.date,
+          },
+        ],
+      }));
     },
   );
-}
-
-interface MangaProviderChapterSearch {
-  chapters: MangaProviderChapter[];
-  errors: string[];
-  allProvidersFailed: boolean;
-}
-
-function normalizeMangaTitle(value: string) {
-  return value
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
-
-function exactTitleMatch<T>(
-  entries: T[],
-  queries: string[],
-  getTitles: (entry: T) => string[],
-) {
-  const normalizedQueries = new Set(
-    queries.map(normalizeMangaTitle).filter(Boolean),
-  );
-  return entries.find((entry) =>
-    getTitles(entry).some((title) => normalizedQueries.has(normalizeMangaTitle(title))),
-  );
-}
-
-async function findProviderTitle<T>(
-  queries: string[],
-  search: (query: string) => Promise<T[]>,
-  getTitles: (entry: T) => string[],
-) {
-  let lastError: unknown;
-  for (const query of queries) {
-    try {
-      const match = exactTitleMatch(await search(query), [query], getTitles);
-      if (match) return match;
-    } catch (cause) {
-      lastError = cause;
-    }
-  }
-  if (lastError) throw lastError;
-  return undefined;
 }
 
 function numericChapter(value: number | string | null | undefined) {
@@ -712,221 +507,86 @@ function mangaProviderChapterGroups(
   );
 }
 
+async function findProviderTitle<T>(
+  queries: string[],
+  search: (query: string) => Promise<T[]>,
+  getTitles: (entry: T) => string[],
+) {
+  let lastError: unknown;
+  for (const query of queries) {
+    try {
+      const results = await search(query);
+      const normalizedQueries = new Set(
+        queries.map(normalizeMangaTitle).filter(Boolean),
+      );
+      const match = results.find((entry) =>
+        getTitles(entry).some((title) => normalizedQueries.has(normalizeMangaTitle(title))),
+      );
+      if (match) return match;
+    } catch (cause) {
+      lastError = cause;
+    }
+  }
+  if (lastError) throw lastError;
+  return undefined;
+}
+
 export async function getMangaFormatChapters(
   titleVariants: string[],
   preferredLanguage = "es",
-): Promise<MangaProviderChapterSearch> {
+): Promise<{ chapters: MangaProviderChapter[]; errors: string[]; allProvidersFailed: boolean }> {
   const queries = [...new Set(titleVariants.map((title) => title.trim()).filter(Boolean))];
   if (queries.length === 0) {
     return { chapters: [], errors: [], allProvidersFailed: false };
   }
+  const errors: string[] = [];
+  let chapters: { number?: number; title: string; source: MangaProviderChapterSource }[] = [];
 
-  const loadMangaBall = async () => {
+  try {
     const match = await findProviderTitle(
       queries,
       (query) => searchMangas(query, 1, 10),
       (manga) => [manga.title, ...(manga.title_alter ?? [])],
     );
-    if (!match) return [];
-    const chapters = await getAllMangaChapters(match._id, "all", 30);
-    return chapters.flatMap((chapter) => {
-      const preferredPrefix = preferredLanguage.toLowerCase().split("-")[0];
-      const fallbackPrefix = preferredPrefix === "es" ? "en" : "es";
-      const translation =
-        chapter.translations.find((item) =>
-          item.language?.toLowerCase().startsWith(preferredPrefix),
-        ) ??
-        chapter.translations.find((item) =>
-          item.language?.toLowerCase().startsWith(fallbackPrefix),
-        ) ??
-        chapter.translations[0];
-      return translation
-        ? [{
-        number: numericChapter(chapter.number),
-        title:
-          translation.name ??
-          chapter.title ??
-          `Chapter ${chapter.number ?? ""}`.trim(),
-        source: {
-          provider: "mangaball" as const,
-          mangaId: match._id,
-          chapterId: translation.id_chapter,
-          number: numericChapter(chapter.number),
-          language: translation.language,
-          date: translation.date,
-        },
-          }]
-        : [];
-    });
-  };
-
-  const loadAllManga = async () => {
-    interface SearchResult {
-      results: {
-        id: string;
-        title: string;
-        englishTitle?: string;
-        nativeTitle?: string;
-      }[];
+    if (match) {
+      const allChapters = await getAllMangaChapters(match._id, "all", 30);
+      chapters = allChapters.flatMap((chapter) => {
+        const preferredPrefix = preferredLanguage.toLowerCase().split("-")[0];
+        const translation =
+          chapter.translations.find((item) =>
+            item.language?.toLowerCase().startsWith(preferredPrefix),
+          ) ??
+          chapter.translations.find((item) => item.language?.toLowerCase().startsWith("en")) ??
+          chapter.translations[0];
+        return translation
+          ? [
+              {
+                number: numericChapter(chapter.number),
+                title:
+                  translation.name ??
+                  chapter.title ??
+                  `Chapter ${chapter.number ?? ""}`.trim(),
+                source: {
+                  provider: "mangadex" as const,
+                  mangaId: match._id,
+                  chapterId: translation.id_chapter,
+                  number: numericChapter(chapter.number),
+                  language: translation.language,
+                  date: translation.date,
+                },
+              },
+            ]
+          : [];
+      });
     }
-    const match = await findProviderTitle(
-      queries,
-      async (query) => {
-        const params = new URLSearchParams({ q: query, page: "1" });
-        const result = await request<SearchResult>(
-          `/manga/allmanga/search?${params}`,
-        );
-        return result.results ?? [];
-      },
-      (entry) => [entry.title, entry.englishTitle ?? "", entry.nativeTitle ?? ""],
-    );
-    if (!match) return [];
-    if (isAllMangaAdult(`${match.title} ${match.englishTitle ?? ""} ${match.nativeTitle ?? ""}`)) return [];
-    const detail = await request<{
-      chapterList: { id: string; number?: number; title?: string; lang?: string }[];
-    }>(`/manga/allmanga/detail?id=${encodeURIComponent(match.id)}`);
-    return (detail.chapterList ?? []).map((chapter) => ({
-      number: numericChapter(chapter.number),
-      title: chapter.title ?? `Chapter ${chapter.number ?? ""}`.trim(),
-      source: {
-        provider: "allmanga" as const,
-        mangaId: match.id,
-        chapterId: chapter.id,
-        number: numericChapter(chapter.number),
-        language: chapter.lang,
-      },
-    }));
-  };
+  } catch (cause) {
+    errors.push(`mangadex: ${describeFailure(cause)}`);
+  }
 
-  const loadAtsu = async () => {
-    interface SearchResult {
-      results: { id: string | number; title: string }[];
-    }
-    const match = await findProviderTitle(
-      queries,
-      async (query) => {
-        const params = new URLSearchParams({ q: query });
-        const result = await request<SearchResult>(`/manga/atsu/search?${params}`);
-        return result.results ?? [];
-      },
-      (entry) => [entry.title],
-    );
-    if (!match) return [];
-    if (isAllMangaAdult(match.title)) return [];
-    const mangaId = String(match.id);
-    const detail = await request<{
-      chapters: { id: string; number?: number; title?: string; createdAt?: string }[];
-    }>(`/manga/atsu/detail/${encodeURIComponent(mangaId)}`);
-    return (detail.chapters ?? []).map((chapter) => ({
-      number: numericChapter(chapter.number),
-      title: chapter.title ?? `Chapter ${chapter.number ?? ""}`.trim(),
-      source: {
-        provider: "atsu" as const,
-        mangaId,
-        chapterId: chapter.id,
-        number: numericChapter(chapter.number),
-        date: chapter.createdAt,
-      },
-    }));
-  };
-
-  const loadMangaPill = async () => {
-    interface SearchEntry {
-      id: string;
-      title: string;
-      altTitle?: string | null;
-    }
-    const match = await findProviderTitle(
-      queries,
-      (query) => {
-        const params = new URLSearchParams({ q: query });
-        return request<SearchEntry[]>(`/manga/mangapill/search?${params}`);
-      },
-      (entry) => [entry.title, entry.altTitle ?? ""],
-    );
-    if (!match) return [];
-    if (isAllMangaAdult(`${match.title} ${match.altTitle ?? ""}`)) return [];
-    const detail = await request<{
-      chapters: { id: string; number?: number | null; title?: string }[];
-    }>(`/manga/mangapill/detail/${encodeURIComponent(match.id)}`);
-    return (detail.chapters ?? []).map((chapter) => ({
-      number: numericChapter(chapter.number),
-      title: chapter.title ?? `Chapter ${chapter.number ?? ""}`.trim(),
-      source: {
-        provider: "mangapill" as const,
-        mangaId: match.id,
-        chapterId: chapter.id,
-        number: numericChapter(chapter.number),
-      },
-    }));
-  };
-
-  const loadFlameComics = async () => {
-    interface SearchEntry {
-      id: string;
-      title: string;
-    }
-    const match = await findProviderTitle(
-      queries,
-      (query) => {
-        const params = new URLSearchParams({ q: query });
-        return request<SearchEntry[]>(`/manga/flamecomics/search?${params}`);
-      },
-      (entry) => [entry.title],
-    );
-    if (!match) return [];
-    if (isAllMangaAdult(match.title)) return [];
-    const detail = await request<{
-      chapters: {
-        id: string;
-        number?: number;
-        title?: string | null;
-        token: string;
-        releaseDate?: string | null;
-      }[];
-    }>(`/manga/flamecomics/detail/${encodeURIComponent(match.id)}`);
-    return (detail.chapters ?? []).map((chapter) => ({
-      number: numericChapter(chapter.number),
-      title: chapter.title ?? `Chapter ${chapter.number ?? ""}`.trim(),
-      source: {
-        provider: "flamecomics" as const,
-        mangaId: match.id,
-        chapterId: chapter.id,
-        number: numericChapter(chapter.number),
-        token: chapter.token,
-        date: chapter.releaseDate ?? undefined,
-      },
-    }));
-  };
-
-  const providers: [
-    MangaChapterProviderName,
-    () => Promise<{ number?: number; title: string; source: MangaProviderChapterSource }[]>,
-  ][] = [
-    ["mangaball", loadMangaBall],
-    ["allmanga", loadAllManga],
-    ["atsu", loadAtsu],
-    ["mangapill", loadMangaPill],
-    ["flamecomics", loadFlameComics],
-  ];
-  const results = await Promise.allSettled(providers.map(([, load]) => load()));
-  const chapters: { number?: number; title: string; source: MangaProviderChapterSource }[] = [];
-  const errors = results.flatMap((result, index) => {
-    if (result.status === "fulfilled") {
-      chapters.push(...result.value);
-      return [];
-    }
-    const cause = result.reason;
-    return [
-      `${providers[index][0]}: ${
-        cause instanceof Error ? cause.message : "Unknown error"
-      }`,
-    ];
-  });
   return {
     chapters: mangaProviderChapterGroups(chapters),
     errors,
-    allProvidersFailed: errors.length === providers.length,
+    allProvidersFailed: errors.length > 0 && chapters.length === 0,
   };
 }
 
@@ -934,137 +594,45 @@ export async function getMangaProviderChapterList(
   provider: MangaChapterProviderName,
   mangaId: string,
 ): Promise<MangaChapter[]> {
-  if (provider === "mangaball") {
+  if (provider === "mangadex") {
     return getAllMangaChapters(mangaId, "all", 30);
   }
-  if (provider === "allmanga") {
-    const detail = await request<{
-      chapterList: { id: string; number?: number; title?: string; lang?: string }[];
-    }>(`/manga/allmanga/detail?id=${encodeURIComponent(mangaId)}`);
-    return (detail.chapterList ?? []).map((chapter) => ({
-      number: chapter.number,
-      title: chapter.title,
-      translations: [{
-        id_chapter: chapter.id,
-        language: chapter.lang,
-        provider,
-        mangaId,
-      }],
-    }));
-  }
-  if (provider === "atsu") {
-    const detail = await request<{
-      chapters: { id: string; number?: number; title?: string }[];
-    }>(`/manga/atsu/detail/${encodeURIComponent(mangaId)}`);
-    return (detail.chapters ?? []).map((chapter) => ({
-      number: chapter.number,
-      title: chapter.title,
-      translations: [{
-        id_chapter: chapter.id,
-        provider,
-        mangaId,
-      }],
-    }));
-  }
-  if (provider === "mangapill") {
-    const detail = await request<{
-      chapters: { id: string; number?: number | null; title?: string }[];
-    }>(`/manga/mangapill/detail/${encodeURIComponent(mangaId)}`);
-    return (detail.chapters ?? []).map((chapter) => ({
-      number: chapter.number ?? undefined,
-      title: chapter.title,
-      translations: [{
-        id_chapter: chapter.id,
-        language: "en",
-        provider,
-        mangaId,
-      }],
-    }));
-  }
-  const detail = await request<{
-    chapters: {
-      id: string;
-      number?: number;
-      title?: string | null;
-      token: string;
-    }[];
-  }>(`/manga/flamecomics/detail/${encodeURIComponent(mangaId)}`);
-  return (detail.chapters ?? []).map((chapter) => ({
-    number: chapter.number,
-    title: chapter.title ?? undefined,
-    translations: [{
-      id_chapter: chapter.id,
-      provider,
-      mangaId,
-      token: chapter.token,
-    }],
-  }));
+  throw new Error(`Provider ${provider} no longer supports chapter lists.`);
 }
 
 export function getBrowseMangas(
   type: MangaCategory,
   page = 1,
-  limit = 100,
+  limit = 30,
 ): Promise<Manga[]> {
-  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
-  return request<MangaList>(`/manga/mangaball/${type}?${params}`)
-    .then((result) => result.data.filter(isGeneralTitle))
-    .catch(async (primaryCause: unknown) => {
-      try {
-        return (await getAllMangaLatest(page, limit)).mangas;
-      } catch (fallbackCause) {
-        throw new Error(
-          `Manga browse is unavailable. Mangaball: ${describeFailure(primaryCause)}. AllManga: ${describeFailure(fallbackCause)}`,
-          { cause: fallbackCause },
-        );
-      }
-    });
+  return getLatestMangas(page, limit, type);
 }
 
 export async function getAdultMangas(
   feed: "popular" | "recent" | "recommended",
   category: AdultMangaCategory = "all",
-  limit = 20,
+  limit = 30,
 ): Promise<Manga[]> {
   const type = category === "all" ? undefined : category;
-  if (feed === "recommended") {
-    const params = new URLSearchParams({
-      limit: "100",
-      ...(type ? { type } : {}),
-    });
-    const result = await request<MangaList>(
-      `/manga/mangaball/recommendation?${params}`,
-    );
-    return uniqueMangas(
-      result.data.filter(
-        (manga) =>
-          manga.is18plus === true && belongsToCategory(manga, type),
-      ),
-    ).slice(0, limit);
-  }
   const titles: Manga[] = [];
   const seen = new Set<string>();
-  let totalPages = Number.POSITIVE_INFINITY;
   for (
     let page = 1;
-    titles.length < limit &&
-    page <= totalPages &&
-    page <= ADULT_HOME_SCAN_PAGES;
+    titles.length < limit && page <= ADULT_HOME_SCAN_PAGES;
     page += 1
   ) {
-    const params = new URLSearchParams({
-      page: String(page),
-      limit: "100",
-      ...(type ? { type } : {}),
-    });
-    const path =
-      feed === "popular"
-        ? `/manga/mangaball/popular?${params}`
-        : `/manga/mangaball/latest?${params}`;
-    const result = await request<MangaList>(path);
-    for (const manga of result.data) {
+    const result = await getMangaDexList(
+      feed === "recent" ? "latest" : feed === "popular" ? "popular" : "random",
+      page,
+      limit,
+      type,
+      undefined,
+      true,
+    );
+    for (const card of result.results) {
+      const manga = mangadexCardToManga(card);
       if (
-        manga.is18plus === true &&
+        isAdultManga(manga) &&
         belongsToCategory(manga, type) &&
         !seen.has(manga._id)
       ) {
@@ -1072,86 +640,55 @@ export async function getAdultMangas(
         titles.push(manga);
       }
     }
-    const reportedPages = Number(result.pagination?.total_pages);
-    if (result.data.length < 100) {
-      totalPages = page;
-    } else if (Number.isFinite(reportedPages) && reportedPages >= page) {
-      totalPages = reportedPages;
-    }
+    if (result.results.length === 0) break;
   }
-  const uniqueTitles = titles;
-
   if (feed === "recent") {
-    uniqueTitles.sort((first, second) =>
+    titles.sort((first, second) =>
       (second.updated_at ?? "").localeCompare(first.updated_at ?? ""),
     );
-  } else {
-    uniqueTitles.sort(
-      (first, second) =>
-        (second.stats_count?.views ?? second.views ?? 0) -
-        (first.stats_count?.views ?? first.views ?? 0),
-    );
   }
-
-  return uniqueTitles.slice(0, limit);
+  return titles.slice(0, limit);
 }
 
 export async function getAdultMangaCatalog(
   category: AdultMangaCategory,
-  neededCount = 24,
+  neededCount = 30,
   query = "",
 ): Promise<{ mangas: Manga[]; hasMore: boolean }> {
   const searchQuery = query.trim();
-  const cacheKey = JSON.stringify([
-    category,
-    searchQuery.toLocaleLowerCase(),
-  ]);
+  const cacheKey = JSON.stringify([category, searchQuery.toLocaleLowerCase()]);
   let cache = adultCatalogCache.get(cacheKey);
   if (!cache) {
     cache = {
       mangas: [],
       mangaIds: new Set<string>(),
-      sourceIds: new Set<string>(),
       nextPage: 1,
-      totalPages: null,
       exhausted: false,
       pending: null,
     };
     adultCatalogCache.set(cacheKey, cache);
   }
   const catalogCache = cache;
-
   const type = category === "all" ? undefined : category;
+
   while (catalogCache.mangas.length < neededCount && !catalogCache.exhausted) {
     if (catalogCache.pending) {
       await catalogCache.pending;
       continue;
     }
-
     const page = catalogCache.nextPage;
-    const params = new URLSearchParams({
-      page: String(page),
-      limit: "100",
-    });
-    const path = searchQuery
-      ? "/manga/mangaball/search"
-      : "/manga/mangaball/popular";
-    if (searchQuery) {
-      params.set("q", searchQuery);
-    } else if (type) {
-      params.set("type", type);
-    }
-    const pending = request<MangaList>(
-      `${path}?${params}`,
+    const pending = getMangaDexList(
+      searchQuery ? "search" : "latest",
+      page,
+      neededCount,
+      type,
+      searchQuery || undefined,
+      true,
     ).then((result) => {
-      let newSourceTitles = 0;
-      for (const manga of result.data) {
-        if (!catalogCache.sourceIds.has(manga._id)) {
-          catalogCache.sourceIds.add(manga._id);
-          newSourceTitles += 1;
-        }
+      for (const card of result.results) {
+        const manga = mangadexCardToManga(card);
         if (
-          manga.is18plus === true &&
+          isAdultManga(manga) &&
           belongsToCategory(manga, type) &&
           !catalogCache.mangaIds.has(manga._id)
         ) {
@@ -1159,17 +696,8 @@ export async function getAdultMangaCatalog(
           catalogCache.mangas.push(manga);
         }
       }
-
-      const reportedPages = Number(result.pagination?.total_pages);
-      if (Number.isFinite(reportedPages) && reportedPages >= page) {
-        catalogCache.totalPages = reportedPages;
-      }
       catalogCache.nextPage = page + 1;
-      catalogCache.exhausted =
-        result.data.length < 100 ||
-        (catalogCache.totalPages !== null
-          ? page >= catalogCache.totalPages
-          : newSourceTitles === 0);
+      catalogCache.exhausted = result.results.length === 0;
     });
     catalogCache.pending = pending;
     try {
@@ -1179,89 +707,20 @@ export async function getAdultMangaCatalog(
     }
   }
 
-  return {
-    mangas: [...catalogCache.mangas],
-    hasMore: !catalogCache.exhausted,
-  };
+  return { mangas: [...catalogCache.mangas], hasMore: !catalogCache.exhausted };
 }
 
 export function getChapterRead(chapterId: string): Promise<MangaChapterRead> {
   return request<MangaChapterRead>(
-    `/manga/mangaball/read/${encodeURIComponent(chapterId)}`,
+    `/manga/mangadex/read/${encodeURIComponent(chapterId)}`,
   );
 }
 
 export async function getMangaProviderChapterRead(
   source: MangaProviderChapterSource,
 ): Promise<MangaChapterRead> {
-  if (source.provider === "mangaball") {
-    return getChapterRead(source.chapterId);
+  if (source.provider !== "mangadex") {
+    throw new Error(`Provider ${source.provider} no longer supports chapter reading.`);
   }
-  if (source.provider === "allmanga") {
-    const result = await request<{
-      pages: { img: string }[];
-    }>(`/manga/allmanga/read?id=${encodeURIComponent(source.chapterId)}`);
-    return {
-      title_id: source.mangaId,
-      chapter_id: source.chapterId,
-      chapter_number:
-        source.number === undefined ? undefined : String(source.number),
-      chapter_language: source.language,
-      images: result.pages.map((page) => page.img),
-    };
-  }
-  if (source.provider === "atsu") {
-    const params = new URLSearchParams({
-      mangaId: source.mangaId,
-      chapterId: source.chapterId,
-    });
-    const result = await request<{
-      id: string;
-      title?: string;
-      pages: { img: string }[];
-    }>(`/manga/atsu/read?${params}`);
-    return {
-      title_id: source.mangaId,
-      chapter_id: source.chapterId,
-      chapter_number:
-        source.number === undefined ? undefined : String(source.number),
-      chapter_language: source.language,
-      images: result.pages.map((page) => page.img),
-    };
-  }
-  if (source.provider === "mangapill") {
-    const result = await request<{
-      id: string;
-      mangaId: string;
-      title: string;
-      number?: number | null;
-      pages: string[];
-    }>(`/manga/mangapill/read/${encodeURIComponent(source.chapterId)}`);
-    return {
-      title_id: source.mangaId,
-      chapter_id: source.chapterId,
-      chapter_number:
-        result.number == null ? undefined : String(result.number),
-      chapter_language: source.language,
-      images: result.pages,
-    };
-  }
-  if (!source.token) throw new Error("FlameComics chapter token is missing.");
-  const result = await request<{
-    id: string;
-    number: number;
-    images: string[];
-  }>(
-    `/manga/flamecomics/read/${encodeURIComponent(source.mangaId)}/${encodeURIComponent(source.token)}`,
-  );
-  return {
-    title_id: source.mangaId,
-    chapter_id: source.chapterId,
-    chapter_number: String(result.number),
-    chapter_language: source.language,
-    images: result.images,
-  };
+  return getChapterRead(source.chapterId);
 }
-
-
-

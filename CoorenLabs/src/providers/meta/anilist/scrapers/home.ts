@@ -27,6 +27,8 @@ const listItems = (page: any, limit = 30) => {
     type: media.format || "TV",
     contentType: media.type || "ANIME",
     countryOfOrigin: media.countryOfOrigin,
+    isAdult: media.isAdult === true,
+    tags: (media.tags ?? []).map((tag: any) => tag.name).filter(Boolean),
     episodes: media.episodes,
     status: formatStatus(media.status),
     statusCode: media.status ?? null,
@@ -47,7 +49,11 @@ const recommendationItems = (page: any, category: string) =>
         (media: any) =>
           media &&
           media.format === category &&
-          (category !== "MANGA" || media.countryOfOrigin === "KR"),
+          (category !== "MANGA" ||
+            (media.countryOfOrigin === "KR" &&
+              (media.tags ?? []).some((tag: any) =>
+                /webtoon|web comic/i.test(tag.name ?? ""),
+              ))),
       ),
   }, 12);
 
@@ -89,6 +95,8 @@ export async function scrapeMangaFormatCatalog(format: "novels" | "webtoons") {
       status
       type
       countryOfOrigin
+      isAdult
+      tags { name }
       genres
       averageScore
       popularity
@@ -98,10 +106,18 @@ export async function scrapeMangaFormatCatalog(format: "novels" | "webtoons") {
   `;
   const data = await queryAniList(query, {});
   return {
-    popular: listItems(data.popular, 12),
+    popular: listItems(data.popular, 12).filter(
+      (item: any) =>
+        format === "novels" ||
+        item.tags?.some((tag: string) => /webtoon|web comic/i.test(tag)),
+    ),
     recommended:
       format === "novels" ? recommendationItems(data.recommended, "NOVEL") : [],
-    recent: listItems(data.recent, 30),
+    recent: listItems(data.recent, 30).filter(
+      (item: any) =>
+        format === "novels" ||
+        item.tags?.some((tag: string) => /webtoon|web comic/i.test(tag)),
+    ),
   };
 }
 
@@ -134,7 +150,7 @@ export async function scrapeHome() {
   return {
     spotlight,
     "recently-added": listItems(data.trending, 30),
-    "popular-anime": listItems(data.popular, 12),
+    "popular-anime": listItems(data.popular, 30),
     "popular-novels": listItems(data.popularNovels, 12),
     "popular-webtoons": listItems(data.popularWebtoons, 12),
     "recommended-novels": recommendationItems(
@@ -147,8 +163,8 @@ export async function scrapeHome() {
     ),
     "recent-novels": listItems(data.recentNovels),
     "recent-webtoons": listItems(data.recentWebtoons),
-    "seasonal-anime": listItems(data.seasonal, 12),
-    "anime-of-all-time": listItems(data.allTime, 12),
+    "seasonal-anime": listItems(data.seasonal, 30),
+    "anime-of-all-time": listItems(data.allTime, 30),
     "coming-soon": [
       ...listItems(data.comingSoon),
       ...listItems(data.comingSoonManga),

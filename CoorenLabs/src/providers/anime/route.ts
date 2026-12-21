@@ -4,7 +4,6 @@ import { toonstreamRoutes } from "./toonstream/route";
 import { animesaturnRoutes } from "./animesaturn/route";
 import { animeunityRoutes } from "./animeunity/route";
 import { animelokAnimeRoutes } from "./animelok/route";
-import { miruroRoutes } from "./miruro/route";
 import { anivexaRoutes } from "./anivexa/route";
 
 export const animeRoutes = new Elysia({ prefix: "/Animes" })
@@ -13,7 +12,6 @@ export const animeRoutes = new Elysia({ prefix: "/Animes" })
   .use(animesaturnRoutes)
   .use(animeunityRoutes)
   .use(animelokAnimeRoutes)
-  .use(miruroRoutes)
   .use(anivexaRoutes)
 
   .get(
@@ -27,7 +25,6 @@ export const animeRoutes = new Elysia({ prefix: "/Animes" })
         "animesaturn",
         "animeunity",
         "animelok",
-        "miruro",
         "anivexa",
       ],
       endpoints: {
@@ -58,23 +55,6 @@ export const animeRoutes = new Elysia({ prefix: "/Animes" })
         animelok: [
           "GET /Animes/animelok/episodes/:id?page={page}&pageSize={pageSize}    → Episode list",
           "GET /Animes/animelok/stream/:id/:episode                             → Sub/dub embed sources",
-        ],
-        miruro: [
-          "GET /Animes/miruro/search/:query               → Search titles",
-          "GET /Animes/miruro/suggestions/:query          → Lightweight search suggestions",
-          "GET /Animes/miruro/filter                      → Advanced filter",
-          "GET /Animes/miruro/spotlight                   → Spotlight anime",
-          "GET /Animes/miruro/trending                    → Trending anime",
-          "GET /Animes/miruro/popular                     → Popular anime",
-          "GET /Animes/miruro/upcoming                    → Upcoming anime",
-          "GET /Animes/miruro/recent                      → Recently updated/airing anime",
-          "GET /Animes/miruro/schedule                    → Anime schedule",
-          "GET /Animes/miruro/info/:id                    → Full anime info",
-          "GET /Animes/miruro/characters/:id              → Anime characters",
-          "GET /Animes/miruro/relations/:id               → Anime relations",
-          "GET /Animes/miruro/recommendations/:id         → Anime recommendations",
-          "GET /Animes/miruro/episodes/:id                → Anime episodes",
-          "GET /Animes/miruro/watch/:provider/:anilistId/:category/:slug → Stream sources ('all' matches any provider/category; slug ends with episode number)",
         ],
         anivexa: [
           "GET /Animes/anivexa/                                                  → Provider overview",

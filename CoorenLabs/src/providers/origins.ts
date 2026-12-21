@@ -12,10 +12,12 @@ export const doodstream = "https://playmogo.com";
 export const allmanga = "https://allmanga.to";
 export const allmanga_api = "https://api.allanime.day/api";
 export const allmanga_reader = "https://mkissa.to";
-export const mangaball = "https://mangaball.com";
 export const flamecomics = "https://flamecomics.xyz";
 export const mangapill = "https://mangapill.com";
 
 export const tidal = "https://api.tidal.com/v1";
 
+
+// Deprecated providers (kept as constants only; routes removed)
 export const miruro = "https://www.miruro.to";
+export const mangaball = "https://mangaball.net";

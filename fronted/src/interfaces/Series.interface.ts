@@ -168,6 +168,8 @@ export interface ComingSoonMedia {
   type: string;
   contentType: "ANIME" | "MANGA";
   countryOfOrigin?: string | null;
+  isAdult?: boolean;
+  tags?: string[];
   status?: string | null;
   statusCode?: string | null;
   genres?: string[];
@@ -176,7 +178,13 @@ export interface ComingSoonMedia {
   description?: string;
   startDate?: SeriesDate | null;
   updatedAt?: number;
-  primaryCategory?: "lightNovels" | "webtoons";
+  primaryCategory?:
+    | "manga"
+    | "manhwa"
+    | "manhua"
+    | "comics"
+    | "lightNovels"
+    | "webtoons";
 }
 
 export interface MangaFormatDetail {
@@ -189,11 +197,15 @@ export interface MangaFormatDetail {
   description?: string;
   status?: string;
   format?: string;
+  type?: string;
+  contentType?: "ANIME" | "MANGA";
   chapters?: number | null;
   volumes?: number | null;
   genres: string[];
   averageScore?: number | null;
   countryOfOrigin?: string;
+  isAdult?: boolean;
+  tags?: string[];
   source?: string | null;
   startDate?: SeriesDate | null;
   endDate?: SeriesDate | null;
@@ -208,6 +220,8 @@ export interface MangaFormatRecommendation {
   poster?: string;
   format?: string;
   countryOfOrigin?: string | null;
+  isAdult?: boolean;
+  tags?: string[];
 }
 
 export interface SeriesDetail extends Series {

@@ -46,10 +46,17 @@ const app = new Elysia({
   )
   .onRequest(({ request }) => {
     const url = new URL(request.url);
+    let changed = false;
     if (url.pathname.includes("//")) {
       url.pathname = url.pathname.replace(/\/{2,}/g, "/");
-      return Response.redirect(url.href, 301);
+      changed = true;
     }
+    // Compat: aceptar prefijo antiguo /anime/* (renombrado a /Animes/*)
+    if (url.pathname === "/anime" || url.pathname.startsWith("/anime/")) {
+      url.pathname = "/Animes" + url.pathname.slice("/anime".length);
+      changed = true;
+    }
+    if (changed) return Response.redirect(url.href, 301);
   })
   .use(documentation)
   .get(

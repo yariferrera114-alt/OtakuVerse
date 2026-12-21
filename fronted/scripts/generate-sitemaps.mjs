@@ -12,7 +12,7 @@ const outputDirectory = path.resolve("public");
 const siteUrl =
   process.env.SITEMAP_SITE_URL?.trim() ||
   process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
-  "https://animes-otakuverse.netlify.app";
+  "https://otakuverse.yariferrera114.workers.dev";
 const sitemapLimit = 50_000;
 const pageConcurrency = 3;
 const mangaCategories = ["manga", "manhwa", "manhua", "comics"];
@@ -21,6 +21,18 @@ const generatedSitemapPattern = /^sitemap-(?:anime|manga|manhwa|manhua|comics|no
 class SitemapApiError extends Error {}
 
 const DEFAULT_API_URL = "https://otakuverse-cooren.yariferrera114.workers.dev";
+const ANILIST_URL = "https://graphql.anilist.co";
+const BLOCKED_TITLES = new Set([
+  "ocha-ken: chobitto monogatari",
+  "ocha-ken chobitto monogatari",
+  "gelpiyo 2",
+  "gelpiyo2",
+  "azur promilia anime pvs",
+  "azur promilia",
+  "demvamps",
+  "hotaru no yomeiri: choitashi",
+  "hotaru no yomeiri choitashi",
+].map((value) => normalizeTitle(value)));
 
 function readApiUrl() {
   let apiUrl = "";
@@ -45,6 +57,30 @@ function readApiUrl() {
   )
     .trim()
     .replace(/\/$/, "");
+}
+
+function normalizeTitle(value) {
+  return (value ?? "")
+    .normalize("NFKD")
+    .replace(/[\p{M}]/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function titleText(value) {
+  if (typeof value === "string") return value.trim();
+  return (
+    value?.title?.romaji?.trim() ||
+    value?.title?.english?.trim() ||
+    value?.title?.native?.trim() ||
+    ""
+  );
+}
+
+function isBlockedTitle(value) {
+  const normalized = normalizeTitle(titleText(value));
+  return normalized.length > 0 && BLOCKED_TITLES.has(normalized);
 }
 
 function escapeXml(value) {
@@ -94,6 +130,42 @@ async function fetchJson(url) {
   }
 }
 
+async function queryAniList(query, variables = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const response = await fetch(ANILIST_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new SitemapApiError(`AniList request failed (${response.status})`);
+    }
+    const body = await response.json().catch(() => null);
+    if (body?.errors?.length) {
+      throw new SitemapApiError(
+        `AniList returned errors: ${body.errors[0]?.message ?? "unknown"}`,
+      );
+    }
+    if (!body?.data) throw new SitemapApiError("AniList returned no data.");
+    return body.data;
+  } catch (error) {
+    if (error instanceof SitemapApiError) throw error;
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new SitemapApiError("AniList request timed out");
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    throw new SitemapApiError(`AniList request failed: ${message}`);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function collectOrSkip(name, collect) {
   try {
     return await collect();
@@ -122,39 +194,86 @@ async function fetchPages(fetchPage, pageCount, firstPage) {
 }
 
 function animeUrl(series) {
-  if (!Number.isSafeInteger(series.id) || series.id <= 0 || series.isAdult === true) return null;
-  if (series.format?.toUpperCase() === "MOVIE") return null;
-  const title =
-    series.title?.romaji?.trim() ||
-    series.title?.english?.trim() ||
-    series.title?.native?.trim();
-  if (typeof title !== "string" || !title.trim()) return null;
-  return `${siteUrl}/animes/${encodeURIComponent(title.trim())}/series/${series.id}`;
+  if (
+    !Number.isSafeInteger(series.id) ||
+    series.id <= 0 ||
+    series.isAdult === true ||
+    isBlockedTitle(series)
+  ) {
+    return null;
+  }
+  const format = series.format ?? series.type;
+  if (format?.toUpperCase() === "MOVIE") return null;
+  const title = titleText(series);
+  if (!title) return null;
+  return `${siteUrl}/animes/${encodeURIComponent(title)}/series/${series.id}`;
 }
 
-async function collectAnime(baseUrl) {
-  const endpoint = "/Animes/miruro/popular";
-  const firstUrl = apiUrl(baseUrl, `${endpoint}?page=1&perPage=50`);
-  const firstPage = await fetchJson(firstUrl);
-  if (!Array.isArray(firstPage.results)) {
-    throw new SitemapApiError(`Unexpected anime sitemap response: ${firstUrl}`);
-  }
-  const pageSize = Number(firstPage.perPage) || 50;
-  const reportedTotal = Number(firstPage.total);
-  const totalPages = Number.isFinite(reportedTotal)
-    ? Math.max(1, Math.ceil(reportedTotal / pageSize))
-    : 1;
-  const pages = await fetchPages(
-    (page) => fetchJson(apiUrl(baseUrl, `${endpoint}?page=${page}&perPage=${pageSize}`)),
-    totalPages,
-    firstPage,
-  );
-  const uniqueUrls = new Set();
-  for (const page of pages) {
-    for (const series of page.results) {
-      const url = animeUrl(series);
-      if (url) uniqueUrls.add(url);
+function getSeason() {
+  const month = new Date().getMonth();
+  if (month <= 2) return "WINTER";
+  if (month <= 5) return "SPRING";
+  if (month <= 8) return "SUMMER";
+  return "FALL";
+}
+
+const SITEMAP_ANIME_QUERY = `
+  query ($season: MediaSeason, $seasonYear: Int) {
+    spotlight: Page(page: 1, perPage: 12) {
+      media(type: ANIME, status: RELEASING, isAdult: false, sort: TRENDING_DESC) {
+        ...sitemapFields
+        bannerImage
+      }
     }
+    trending: Page(page: 1, perPage: 30) {
+      media(type: ANIME, isAdult: false, sort: TRENDING_DESC) { ...sitemapFields }
+    }
+    popular: Page(page: 1, perPage: 30) {
+      media(type: ANIME, isAdult: false, sort: POPULARITY_DESC) { ...sitemapFields }
+    }
+    seasonal: Page(page: 1, perPage: 30) {
+      media(type: ANIME, season: $season, seasonYear: $seasonYear, isAdult: false, sort: POPULARITY_DESC) { ...sitemapFields }
+    }
+    allTime: Page(page: 1, perPage: 30) {
+      media(type: ANIME, isAdult: false, sort: SCORE_DESC) { ...sitemapFields }
+    }
+    comingSoon: Page(page: 1, perPage: 30) {
+      media(type: ANIME, status: NOT_YET_RELEASED, isAdult: false, sort: POPULARITY_DESC) { ...sitemapFields }
+    }
+  }
+
+  fragment sitemapFields on Media {
+    id
+    title { romaji english native }
+    format
+    type
+    isAdult
+  }
+`;
+
+async function collectAnime() {
+  const data = await queryAniList(SITEMAP_ANIME_QUERY, {
+    season: getSeason(),
+    seasonYear: new Date().getFullYear(),
+  });
+  const spotlight = [...(data.spotlight?.media ?? [])]
+    .sort((first, second) => Number(Boolean(second.bannerImage)) - Number(Boolean(first.bannerImage)))
+    .slice(0, 10);
+  const items = [
+    ...spotlight,
+    ...(data.trending?.media ?? []),
+    ...(data.popular?.media ?? []),
+    ...(data.seasonal?.media ?? []),
+    ...(data.allTime?.media ?? []),
+    ...(data.comingSoon?.media ?? []),
+  ];
+  const uniqueUrls = new Set();
+  for (const series of items) {
+    const built = animeUrl(series);
+    if (built) uniqueUrls.add(built);
+  }
+  if (uniqueUrls.size === 0) {
+    throw new SitemapApiError("No anime URLs were collected from AniList.");
   }
   return [...uniqueUrls];
 }
@@ -187,26 +306,52 @@ function categoryFromLanguage(language) {
 }
 
 async function collectMangaCategory(baseUrl, category) {
-  const endpoint = `/manga/mangaball/${category}`;
-  const firstUrl = apiUrl(baseUrl, `${endpoint}?page=1&limit=100`);
-  const firstPage = unwrapMangaList(await fetchJson(firstUrl), firstUrl);
-  const reportedTotalPages = Number(firstPage.pagination?.total_pages);
-  const totalPages = Number.isFinite(reportedTotalPages)
-    ? Math.max(1, Math.floor(reportedTotalPages))
-    : 1;
-  const pages = await fetchPages(
-    async (page) => {
-      const url = apiUrl(baseUrl, `${endpoint}?page=${page}&limit=100`);
-      return unwrapMangaList(await fetchJson(url), url);
-    },
-    totalPages,
-    firstPage,
-  );
-  return pages.flatMap((page) =>
-    page.data
-      .filter((manga) => manga.is18plus !== true && hasUsefulMangaContent(manga))
-      .map((manga) => ({ manga, sourceCategory: category })),
-  );
+  // Usa MangaDex (sin MangaBall). Paginación acotada para evitar timeouts.
+  const MAX_PAGES = 8;
+  const LIMIT = 50;
+  const languageByCategory = { manga: "ja", manhwa: "ko", manhua: "zh", comics: "en" };
+  const all = [];
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(LIMIT),
+      language: languageByCategory[category],
+    });
+    const url = apiUrl(baseUrl, `/manga/mangadex/latest?${params}`);
+    let result;
+    try {
+      result = await fetchJson(url);
+    } catch (error) {
+      if (error instanceof SitemapApiError && page > 1) {
+        console.warn(`[sitemap] manga page ${page} skipped: ${error.message}`);
+        break;
+      }
+      throw error;
+    }
+    const data = Array.isArray(result?.data?.results) ? result.data.results
+      : Array.isArray(result?.results) ? result.results
+      : Array.isArray(result?.data) ? result.data : [];
+    if (data.length === 0) break;
+    for (const manga of data) {
+      if (manga?.isAdult === true || manga?.is18plus === true) continue;
+      all.push({ manga, sourceCategory: category });
+    }
+    if (data.length < LIMIT) break;
+  }
+  return all.map((entry) => {
+    const m = entry.manga || {};
+    const id = m._id || m.id || m.slug || "";
+    return {
+      manga: {
+        ...m,
+        _id: String(id),
+        slug: m.slug || String(id),
+        title: m.title || m.englishTitle || m.name || "",
+        originalLanguage: m.originalLanguage || languageByCategory[category],
+      },
+      sourceCategory: entry.sourceCategory,
+    };
+  });
 }
 
 async function collectManga(baseUrl) {
@@ -227,37 +372,65 @@ async function collectManga(baseUrl) {
     if (seenPaths.has(url)) continue;
     seenPaths.add(url);
     const category = categoryFromLanguage(manga.originalLanguage) ?? sourceCategory;
-    urlsByCategory.get(category).add(url);
+    if (urlsByCategory.has(category)) urlsByCategory.get(category).add(url);
   }
   return urlsByCategory;
 }
 
-function unwrapFormatList(response, url) {
-  if (response?.success !== true || !Array.isArray(response.data)) {
-    throw new SitemapApiError(`Unexpected format sitemap response: ${url}`);
-  }
-  return response.data;
-}
-
-async function collectFormat(baseUrl, category) {
-  const type = category === "novelas" ? "novels" : "webtoons";
-  const expectedType = category === "novelas" ? "NOVEL" : "MANGA";
-  const endpoints = ["popular", "recommended", "recent"];
-  const results = [];
-  for (const feed of endpoints) {
-    const url = apiUrl(baseUrl, `/meta/anilist/${feed}-${type}`);
-    results.push(unwrapFormatList(await fetchJson(url), url));
-  }
-  const uniqueIds = new Set();
-  for (const item of results.flat()) {
-    if (
-      item.type !== expectedType ||
-      (category === "webtoons" && item.countryOfOrigin !== "KR") ||
-      !Number.isSafeInteger(item.id) ||
-      item.id <= 0
-    ) {
-      continue;
+const SITEMAP_FORMAT_QUERY = `
+  query ($format: MediaFormat, $type: MediaType, $country: CountryCode) {
+    popular: Page(page: 1, perPage: 30) {
+      media(type: $type, format: $format, countryOfOrigin: $country, isAdult: false, sort: POPULARITY_DESC) {
+        ...formatFields
+      }
     }
+    recent: Page(page: 1, perPage: 50) {
+      media(type: $type, format: $format, countryOfOrigin: $country, isAdult: false, sort: UPDATED_AT_DESC) {
+        ...formatFields
+      }
+    }
+    recommended: Page(page: 1, perPage: 1) {
+      media(type: $type, format: $format, countryOfOrigin: $country, isAdult: false, sort: POPULARITY_DESC) {
+        recommendations(sort: RATING_DESC, perPage: 30) {
+          nodes { mediaRecommendation { ...formatFields } }
+        }
+      }
+    }
+  }
+
+  fragment formatFields on Media {
+    id
+    title { romaji english native }
+    format
+    type
+    countryOfOrigin
+    isAdult
+    tags { name }
+  }
+`;
+
+async function collectFormat(category) {
+  const isNovel = category === "novelas";
+  const expectedFormat = isNovel ? "NOVEL" : "MANGA";
+  const data = await queryAniList(SITEMAP_FORMAT_QUERY, {
+    format: expectedFormat,
+    type: "MANGA",
+    country: isNovel ? undefined : "KR",
+  });
+  const rawItems = [
+    ...(data.popular?.media ?? []),
+    ...(data.recent?.media ?? []),
+    ...((data.recommended?.media?.[0]?.recommendations?.nodes ?? []).map(
+      (node) => node?.mediaRecommendation,
+    )),
+  ];
+  const uniqueIds = new Set();
+  for (const item of rawItems) {
+    if (!item || isBlockedTitle(item) || item.isAdult === true) continue;
+    if (item.format !== expectedFormat) continue;
+    if (isNovel && item.type !== "MANGA") continue;
+    if (!isNovel && (item.type !== "MANGA" || item.countryOfOrigin !== "KR")) continue;
+    if (!Number.isSafeInteger(item.id) || item.id <= 0) continue;
     uniqueIds.add(item.id);
   }
   return [...uniqueIds].map((id) => `${siteUrl}/${category}/${id}`);
@@ -307,10 +480,10 @@ async function main() {
       "[sitemap] NEXT_PUBLIC_API_URL is not set; dynamic detail sitemaps were skipped. Only static routes will be listed.",
     );
   } else {
-    const animeUrls = await collectOrSkip("anime", () => collectAnime(baseUrl));
+    const animeUrls = await collectOrSkip("anime", () => collectAnime());
     const mangaUrls = await collectOrSkip("manga", () => collectManga(baseUrl));
-    const novelUrls = await collectOrSkip("novelas", () => collectFormat(baseUrl, "novelas"));
-    const webtoonUrls = await collectOrSkip("webtoons", () => collectFormat(baseUrl, "webtoons"));
+    const novelUrls = await collectOrSkip("novelas", () => collectFormat("novelas"));
+    const webtoonUrls = await collectOrSkip("webtoons", () => collectFormat("webtoons"));
 
     if (animeUrls) sitemapUrls.push(...writeSitemaps("anime", animeUrls));
     if (mangaUrls) {

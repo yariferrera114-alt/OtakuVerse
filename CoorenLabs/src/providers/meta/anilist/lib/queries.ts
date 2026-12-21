@@ -9,10 +9,10 @@ export const HOME_QUERY = `
         nextAiringEpisode { timeUntilAiring episode }
       }
     }
-    trending: Page(page: 1, perPage: 20) {
+    trending: Page(page: 1, perPage: 30) {
     media(type: ANIME, isAdult: false, sort: TRENDING_DESC) { ...listFields }
     }
-    popular: Page(page: 1, perPage: 12) {
+    popular: Page(page: 1, perPage: 30) {
     media(type: ANIME, isAdult: false, sort: POPULARITY_DESC) { ...listFields }
     }
     popularNovels: Page(page: 1, perPage: 12) {
@@ -49,13 +49,13 @@ export const HOME_QUERY = `
       }
     }
     }
-    seasonal: Page(page: 1, perPage: 20) {
+    seasonal: Page(page: 1, perPage: 30) {
     media(type: ANIME, season: $season, seasonYear: $seasonYear, isAdult: false, sort: POPULARITY_DESC) { ...listFields }
     }
-    allTime: Page(page: 1, perPage: 20) {
+    allTime: Page(page: 1, perPage: 30) {
     media(type: ANIME, isAdult: false, sort: SCORE_DESC) { ...listFields }
     }
-    comingSoon: Page(page: 1, perPage: 20) {
+    comingSoon: Page(page: 1, perPage: 30) {
       media(type: ANIME, status: NOT_YET_RELEASED, isAdult: false, sort: POPULARITY_DESC) {
         ...listFields
         description
@@ -63,7 +63,7 @@ export const HOME_QUERY = `
         type
       }
     }
-    comingSoonManga: Page(page: 1, perPage: 20) {
+    comingSoonManga: Page(page: 1, perPage: 30) {
       media(type: MANGA, status: NOT_YET_RELEASED, isAdult: false, sort: POPULARITY_DESC) {
         ...listFields
         description
@@ -83,8 +83,62 @@ export const HOME_QUERY = `
     status
     type
     countryOfOrigin
+    isAdult
+    tags { name }
     updatedAt
     startDate { year month day }
+  }
+`;
+
+export const BROWSE_QUERY = `
+  query (
+    $page: Int
+    $perPage: Int
+    $sort: [MediaSort]
+    $season: MediaSeason
+    $seasonYear: Int
+    $genres: [String]
+    $tags: [String]
+    $excludeGenres: [String]
+  ) {
+    Page(page: $page, perPage: $perPage) {
+      pageInfo {
+        hasNextPage
+        total
+        currentPage
+        lastPage
+        perPage
+      }
+      media(
+        type: ANIME
+        isAdult: false
+        format_not_in: [MOVIE]
+        season: $season
+        seasonYear: $seasonYear
+        genre_in: $genres
+        tag_in: $tags
+        genre_not_in: $excludeGenres
+        sort: $sort
+      ) {
+        id
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        bannerImage
+        format
+        episodes
+        status
+        type
+        countryOfOrigin
+        isAdult
+        genres
+        tags { name rank }
+        averageScore
+        popularity
+        updatedAt
+        startDate { year month day }
+        nextAiringEpisode { timeUntilAiring episode }
+      }
+    }
   }
 `;
 
@@ -110,11 +164,13 @@ export const ANIME_DETAIL_QUERY = `
       favourites
       source
       countryOfOrigin
+      isAdult
       startDate { year month day }
       endDate { year month day }
       studios { nodes { name isAnimationStudio } }
       trailer { id site thumbnail }
-      streamingEpisodes { title thumbnail }
+      streamingEpisodes { title thumbnail url site }
+      externalLinks { url site type }
       synonyms
       tags { name rank }
       relations {
@@ -177,6 +233,8 @@ export const MANGA_DETAIL_QUERY = `
       chapters
       volumes
       countryOfOrigin
+      isAdult
+      tags { name }
       source
       genres
       averageScore
@@ -192,6 +250,7 @@ export const MANGA_DETAIL_QUERY = `
             format
             countryOfOrigin
             isAdult
+            tags { name }
           }
         }
       }

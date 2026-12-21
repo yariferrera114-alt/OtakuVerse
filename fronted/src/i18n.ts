@@ -189,6 +189,8 @@ void i18n.use(LanguageDetector).use(initReactI18next).init({
         videoOptions: "Video options and episodes",
         watchTrailer: "Watch trailer",
         watchOnSite: "Watch on {{site}}",
+        whereToWatch: "Where to watch legally",
+        legalEpisodeLink: "Watch this episode on {{site}}",
         videoProvider: "video provider",
         noEpisodeSources: "No video sources are available for this episode.",
         videoPlaybackError: "This video source could not be played. Try another server.",
@@ -476,6 +478,8 @@ void i18n.use(LanguageDetector).use(initReactI18next).init({
         videoOptions: "Opciones de video y episodios",
         watchTrailer: "Ver tráiler",
         watchOnSite: "Ver en {{site}}",
+        whereToWatch: "Dónde ver legalmente",
+        legalEpisodeLink: "Ver este episodio en {{site}}",
         videoProvider: "proveedor de video",
         noEpisodeSources: "No hay fuentes de video disponibles para este episodio.",
         videoPlaybackError:

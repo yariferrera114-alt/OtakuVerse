@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams, useSearchParams } from "../../navigation";
 import { getMangaFormatChapters } from "../../api/manga.api";
+import { isAdultManga } from "../../api/manga-category";
 import { getMangaFormatDetails } from "../../api/series.api";
 import type { MangaFormatDetail } from "../../interfaces/Series.interface";
 import type { MangaProviderChapter } from "../../interfaces/manga.interface";
@@ -92,12 +93,13 @@ function MangaFormatDetails({ category }: { category: CatalogCategory }) {
     chapterPage * CHAPTERS_PER_PAGE,
   );
   const recommendations = (detail?.recommendations ?? [])
-    .filter((recommendation) =>
-      category === "lightNovels"
+    .filter((recommendation) => {
+      if (isAdultManga(recommendation)) return false;
+      return category === "lightNovels"
         ? recommendation.format === "NOVEL"
         : recommendation.format === "MANGA" &&
-          recommendation.countryOfOrigin === "KR",
-    )
+            recommendation.countryOfOrigin === "KR";
+    })
     .slice(0, 12);
 
   useEffect(() => {

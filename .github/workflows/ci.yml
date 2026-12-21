@@ -6,7 +6,6 @@ on:
       - main
     paths:
       - "fronted/**"
-      - "netlify.toml"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
 

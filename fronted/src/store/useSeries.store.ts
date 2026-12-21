@@ -46,7 +46,7 @@ export const useSeriesStore = create<SeriesStoreState>((set) => ({
   episodeProviders: [],
   recommendations: [],
   page: 1,
-  perPage: 24,
+  perPage: 30,
   total: 0,
   hasNextPage: false,
   loading: false,
@@ -54,7 +54,7 @@ export const useSeriesStore = create<SeriesStoreState>((set) => ({
   error: null,
   episodesError: null,
 
-  getRecentSeries: async (page = 1, perPage = 24) => {
+  getRecentSeries: async (page = 1, perPage = 30) => {
     const requestId = ++listRequestId;
     set({ loading: true, error: null });
     try {

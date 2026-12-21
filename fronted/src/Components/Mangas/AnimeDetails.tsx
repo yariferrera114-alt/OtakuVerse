@@ -151,6 +151,20 @@ function AnimeDetails() {
   ].filter(
     (value): value is string => Boolean(value && value !== title),
   );
+  const legalLinks = selectedSeries.isAdult
+    ? []
+    : [
+        ...(selectedSeries.externalLinks ?? []),
+        ...(selectedSeries.siteUrl
+          ? [{ url: selectedSeries.siteUrl, site: "AniList", type: "INFO" }]
+          : []),
+      ]
+        .filter((link) => URL.canParse(link.url) && /^https?:$/.test(new URL(link.url).protocol))
+        .filter(
+          (link, index, links) =>
+            links.findIndex((candidate) => candidate.url === link.url) === index,
+        )
+        .slice(0, 8);
   const seriesPoster =
     selectedSeries.coverImage?.extraLarge ??
     selectedSeries.coverImage?.large ??
@@ -262,6 +276,24 @@ function AnimeDetails() {
             <section>
               <h2>{t("synopsis")}</h2>
               <p className="media-detail__synopsis [white-space:pre-line] [overflow-wrap:anywhere]">{description}</p>
+            </section>
+          )}
+          {legalLinks.length > 0 && (
+            <section aria-label={t("whereToWatch")}>
+              <h2>{t("whereToWatch")}</h2>
+              <div className="[display:flex] [flex-wrap:wrap] [gap:0.5rem]">
+                {legalLinks.map((link) => (
+                  <a
+                    key={link.url}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="[border:1px_solid_color-mix(in_srgb,_var(--app-primary)_38%,_transparent)] [border-radius:999px] [padding:0.45rem_0.8rem] [background:color-mix(in_srgb,_var(--app-primary)_12%,_var(--app-surface))] [color:var(--app-primary)] [font-size:0.85rem] [font-weight:700] [text-decoration:none]"
+                  >
+                    {t("watchOnSite", { site: link.site })}
+                  </a>
+                ))}
+              </div>
             </section>
           )}
           {selectedSeries.genres && selectedSeries.genres.length > 0 && (

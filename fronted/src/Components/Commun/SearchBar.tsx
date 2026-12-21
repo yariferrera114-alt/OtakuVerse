@@ -3,10 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { assetUrl } from "../../assets";
 import { Link, useLocation } from "../../navigation";
-import { searchMangas, type MangaCategory } from "../../api/manga.api";
+import { searchMangas } from "../../api/manga.api";
+import { mangaCategoryOf } from "../../api/manga-category";
 import { searchSeries } from "../../api/series.api";
 import { useAdultAccess } from "./AdultAccessContext";
-import type { Manga } from "../../interfaces/manga.interface";
 import type { Series } from "../../interfaces/Series.interface";
 
 const themes = [
@@ -73,14 +73,6 @@ function getPageSectionLabel(
   return section?.label ?? pageSectionsByType[sectionType ?? ""] ?? "home";
 }
 
-function getMangaCategory(manga: Manga): MangaCategory {
-  const language = manga.originalLanguage?.toLowerCase();
-  if (language === "ko" || language === "kr") return "manhwa";
-  if (language === "zh" || language === "cn") return "manhua";
-  if (language === "en") return "comics";
-  return "manga";
-}
-
 function getSeriesTitle(series: Series, language: string) {
   if (language.startsWith("ja")) {
     return series.title.native ?? series.title.romaji ?? series.title.english;
@@ -137,10 +129,9 @@ function SearchBar({
         }),
       ),
       searchMangas(debouncedQuery, 1, 100).then((mangas) =>
-        mangas.map((manga) => {
-          const category = manga.is18plus
-            ? "adult"
-            : getMangaCategory(manga);
+        mangas.flatMap((manga) => {
+          const category = mangaCategoryOf(manga);
+          if (!category) return [];
           return {
             id: `manga-${manga._id}`,
             title: manga.title,
@@ -428,7 +419,7 @@ function SearchBar({
                 onClick={closeSearchDialog}
               >
                 {result.image ? (
-                  <img src={result.image} alt="" loading="lazy" />
+                  <img src={result.image} alt="" loading="lazy" decoding="async" width={56} height={76} className="h-[4.75rem] w-14 rounded-[5px] object-cover" />
                 ) : (
                   <span className="global-search-dialog__placeholder [width:3.5rem] [height:4.75rem] [border-radius:5px] [object-fit:cover] [display:grid] [place-items:center] [background:color-mix(in_srgb,_var(--app-muted)_12%,_var(--app-background))]">◈</span>
                 )}

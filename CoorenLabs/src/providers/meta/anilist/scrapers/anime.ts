@@ -92,6 +92,25 @@ export async function scrapeAnimeDetail(id: number) {
         season: rec.season,
         seasonYear: rec.seasonYear,
       })),
-    streamingEpisodes: media.streamingEpisodes || [],
+    streamingEpisodes: (media.streamingEpisodes || [])
+      .filter((episode: any) => typeof episode?.url === "string" && episode.url)
+      .map((episode: any) => ({
+        title: episode.title || "",
+        thumbnail: episode.thumbnail || null,
+        url: episode.url,
+        site: episode.site || null,
+      })),
+    externalLinks: (media.externalLinks || [])
+      .filter(
+        (link: any) =>
+          typeof link?.url === "string" &&
+          link.url &&
+          (link.type === "STREAMING" || link.type === "INFO"),
+      )
+      .map((link: any) => ({
+        url: link.url,
+        site: link.site || "Official site",
+        type: link.type || null,
+      })),
   };
 }
